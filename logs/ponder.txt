@@ -1,0 +1,16 @@
+  20/300  +10 =3 -7
+  40/300  +19 =3 -18
+  60/300  +29 =7 -24
+  80/300  +42 =10 -28
+  100/300  +53 =12 -35
+  120/300  +61 =15 -44
+  140/300  +71 =16 -53
+  160/300  +83 =17 -60
+  180/300  +90 =24 -66
+  200/300  +97 =26 -77
+  220/300  +107 =28 -85
+  240/300  +114 =33 -93
+  260/300  +125 =36 -99
+  280/300  +137 =40 -103
+  300/300  +144 =42 -114
+{"A":"ponder","B":"base","jogos":300,"msPorLance":50,"A_vitorias":144,"empates":42,"A_derrotas":114,"score":0.55,"elo":35,"elo95":[5,65],"motivos":{"A vence / sem lance":12,"B vence / sem peças":66,"A vence / sem peças":92,"B vence / sem lance":3,"empate / repetição":28,"B vence / só damas":45,"A vence / só damas":40,"empate / só damas":14},"segundos":337}

@@ -1,0 +1,8 @@
+1D pretas x 1D vermelhas: pretas 0, vermelhas 0, empates 20  {"repetição":20}  esperado=draw desvios=0
+2D pretas x 1D vermelhas: pretas 20, vermelhas 0, empates 0  {"só damas":20}  esperado=win_b desvios=0
+3D pretas x 1D vermelhas: pretas 20, vermelhas 0, empates 0  {"só damas":16,"sem peças":4}  esperado=win_b desvios=0
+1D pretas x 2D vermelhas: pretas 0, vermelhas 20, empates 0  {"só damas":19,"sem peças":1}  esperado=win_r desvios=0
+1D pretas x 3D vermelhas: pretas 0, vermelhas 20, empates 0  {"só damas":17,"sem peças":3}  esperado=win_r desvios=0
+2D pretas x 2D vermelhas: pretas 0, vermelhas 0, empates 20  {"repetição":10,"só damas":10}  esperado=draw desvios=0
+3D pretas x 2D vermelhas: pretas 20, vermelhas 0, empates 0  {"só damas":17,"sem peças":3}  esperado=win_b desvios=0
+desvios totais 0

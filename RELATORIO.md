@@ -1,0 +1,107 @@
+# Relatório — Dama 8x8 com motor forte
+
+Entrega: `index.html` (app único, motor embutido, sem dependências). Código: `engine.js` (motor puro, Node e navegador), `src/` (interface e worker), `build.js` (gera o `index.html`), `tests/`. Logs de todas as partidas de teste (lance a lance): `logs/*.jsonl`.
+
+Ambiente de teste: Xeon 2,1 GHz, 4 vCPU, Node 22, Chromium (Playwright). **Nada foi medido no Galaxy S25**: os números do celular abaixo são estimativas.
+
+## 1. Regras — MEDIDO
+
+| Teste | Resultado |
+|---|---|
+| Perft da posição inicial (1–6) | 7, 49, 302, 1469, 7482, 37986 ✅ (perft 7 = 190146) |
+| Dama 2 e 3 capturas em zigue-zague | ✅ |
+| Dama captura 4 passando pela casa de origem (f4xc7xa5xd2xh6) | ✅ |
+| Pedra faz anel de 4 capturas e volta à origem | ✅ |
+| Pedra captura para trás (pretas e vermelhas) | ✅ |
+| Pedra promove e para / promove e continua como dama (as 2 opções geradas) | ✅ |
+| Dama não para no meio; só pousos que continuam | ✅ |
+| Peça capturada não é saltada 2× e bloqueia até o fim do lance | ✅ |
+| Captura obrigatória | ✅ |
+| Sem lance = derrota mesmo com mais força | ✅ |
+| 5 pontos (2 pedras + 1 dama) perde para 6 (2 damas), nas duas cores | ✅ |
+| Pontos iguais: mais damas vence; tudo igual: empate | ✅ |
+| Repetição tripla e 20 lances só de dama encerram por pontos | ✅ |
+| 300 partidas aleatórias: 80 102 lances validados, desfazer/refazer, hash incremental | 0 erros ✅ |
+
+Total: 23/23 (`node tests/rules.js`, `node tests/perft.js`).
+
+Convenções que eu escolhi (o texto não especificava):
+- "20 lances só de dama" e "teto de 200 lances" contam **meios-lances** (cada jogada de cada lado conta 1).
+- Ordem de verificação de fim: 20 lances só de dama → repetição tripla → teto de 200 → sem lance. A mesma ordem vale dentro da busca.
+
+## 2. Motor
+
+Base: negamax + PVS, aprofundamento iterativo com relógio a cada 2048 nós, TT de 2^22 entradas (arrays tipados, substituição por profundidade/idade, mate ajustado por ply), ordenação (TT, capturas com mais peças, killers, histórico, seleção incremental), extensão de captura forçada (quiescência por captura), extensão de resposta única, regras de pontos/repetição/20 lances dentro da busca, sem null-move, zero alocação na busca.
+
+### O que foi testado em partidas (300 partidas por comparação, aberturas pareadas, cores trocadas) — MEDIDO
+
+| Mudança | Resultado | Elo (IC 95%) | Decisão |
+|---|---|---|---|
+| Avaliação ajustada Texel w2 vs avaliação manual | +186 =22 −92 | **+113** (+75…+153) | mantida |
+| Texel w3 vs w2 | +177 =31 −92 | **+101** (+66…+139) | mantida |
+| Texel w4 (dama por casa, valor por fase) vs w3 | +127 =39 −134 | −8 (−42…+25) | rejeitada |
+| LMR ligado vs desligado (1º teste, pesos antigos) | +147 =28 −125 | +26 (−8…+60) | inconclusivo → repetido |
+| LMR ligado vs desligado (pesos w3) | +152 =43 −105 | **+55** (+22…+89) | mantido |
+| Extensão por ameaça do adversário | +117 =31 −152 | −41 (−74…−8) | rejeitada |
+| Janela de aspiração | +125 =41 −134 | −10 (−42…+21) | rejeitada |
+| Corte de TT em nós PV | +134 =44 −122 | +14 (−14…+42) | não comprovado → desligado |
+| Ponderação (pensar no tempo do adversário) | +144 =42 −114 | **+35** (+5…+65) | mantida |
+| 3 workers (raiz dividida, TT separadas) vs 1 worker | +147 =53 −100 | **+55** (+23…+88) | mantido: app usa 3 |
+
+Tempo: 50 ms por lance (60 ms no teste de workers). O Elo é estimado pelo placar; o IC vem da variância por par de partidas.
+
+Ajuste de pesos: feito por **Texel** (regressão sobre 333 mil posições calmas de 7200 partidas de auto-jogo), e não por SPSA: com 4 núcleos, o Texel aproveita cada partida muito melhor. Cada rodada só foi aceita após vencer a anterior em 300 partidas.
+
+Termos de avaliação no motor final: material, tabela por casa para pedras (abertura e final, interpoladas pela fase), valor da dama, mobilidade da dama, dama presa, diagonal principal, centro, pedras ligadas, bônus de troca quando à frente, pedra com caminho livre até a promoção, bônus por avançar o contador de 20 lances quando à frente, e empate tendencial com só damas e pontos iguais.
+
+### Finais — MEDIDO (`tests/endgames.js`, 20 posições aleatórias por caso, 100 ms/lance)
+**140/140** como esperado (`logs/endgames.txt`): em 1×1, 2×1, 3×1, 1×2, 1×3, 2×2 e 3×2 damas, o lado com mais pontos venceu e os casos com pontos iguais empataram.
+Não há tabela de finais por retroanálise: com a regra dos 20 lances só de dama decidindo por pontos, esses finais se resolvem pela própria busca, como mostra o teste acima.
+
+### Velocidade — MEDIDO (1 núcleo, 15 s por lance, 6 posições)
+- **~750 mil nós/s**, **profundidade média 16,3** (seletiva ~33).
+- No Chromium, com 3 workers rodando ao mesmo tempo: ~1,1–1,2 M nós/s somados, profundidade 15 em 15 s (a máquina estava ocupada com outros testes).
+- Busca em fatias de 120 ms (necessária para cancelar/ponderar no Worker): **mesma profundidade** que a busca contínua.
+
+### ESTIMATIVA para o Galaxy S25
+- O desempenho de JavaScript por núcleo do S25 deve ser parecido ou um pouco melhor que o deste Xeon: estimo **0,7–1,2 M nós/s por worker** e **profundidade 16–17** em 15 s, mais o ganho dos 3 workers.
+- O Chrome pode reduzir a velocidade se o aparelho esquentar ou economizar bateria.
+- Usei 3 workers (o que testei), e não 7: mais workers não foram medidos.
+
+## 3. Torneio final — MEDIDO (300 partidas cada, motor final com 1 núcleo)
+
+| Adversário | Vitórias | Empates | Derrotas | Elo (IC 95%) | Derrotas por "sem peças" |
+|---|---|---|---|---|---|
+| Versão original (avaliação manual) | 222 | 13 | 65 | +202 (+166…+243) | 42 |
+| Versão anterior (w2) | 185 | 30 | 85 | +120 (+86…+158) | 45 |
+| Estilo agressivo | 142 | 33 | 125 | +20 (−13…+53) | 69 |
+| Estilo defensivo | 162 | 26 | 112 | +58 (+24…+94) | 63 |
+| Empurra centro | 190 | 24 | 86 | +126 (+90…+164) | 53 |
+| Busca rasa (prof. 9), 100 ms/lance | 168 | 31 | 101 | +79 (+47…+112) | 54 |
+
+**A meta de 87 vitórias / 13 empates / 0 derrotas não foi atingida.** Os adversários de estilo usam o mesmo motor com outros pesos, e o mesmo tempo. Por isso são quase tão fortes quanto ele. Em partidas rápidas (50 ms), damas com essas regras é um jogo muito decisivo: só ~10% de empates. O adversário "raso 9" só fica bem mais fraco com tempo longo: em 100 ms o motor final chega a ~11–12 lances de profundidade, não muito além de 9. No app (15 s, prof. 16+), a diferença deve ser bem maior, mas isso não foi medido.
+
+## 4. Interface — MEDIDO (Chromium, tela 412×915)
+- 21 verificações automáticas (`tests/ui.js`) e o plano B sem Worker (`tests/ui_fallback.js`), todas OK.
+- Verificado: pergunta "Quem começa?", seta só com 7 s restantes, seta imediata com lance único e seta única para captura múltipla.
+- Verificado: o motor nunca joga sozinho (relógio zerado só pisca), jogar antes cancela e limpa a seta, e "Desfazer" recalcula.
+- Verificado: promoção no meio da captura (tocar a dama para parar ou continuar), mensagem de fim com o motivo, tela cheia com Desfazer fora do tabuleiro e área de 44 px, sem rolagem horizontal e sem erros no console.
+- Ainda não verificado: toque real no S25 e o comportamento do Chrome do Android com tela cheia dentro de páginas incorporadas. Em páginas incorporadas, a tela cheia do navegador pode ser recusada; aí entra o modo tela cheia da própria página, com um ✕ para sair.
+
+## 5. Não feito / limitações (honesto)
+- **WebAssembly**: não implementado nem medido; o motor é JavaScript puro.
+- **Livro de aberturas**: não feito. Com 15 s o motor já chega a profundidade 16+ na abertura, e eu não tive CPU para gerar e validar um livro.
+- **Tabela de finais por retroanálise**: não feita (ver Finais).
+- **Lazy SMP com SharedArrayBuffer**: não usado. Páginas publicadas não são isoladas entre origens, então usei raiz dividida.
+- Os torneios foram jogados com 50 ms por lance, e não 15 s; força relativa em tempo longo pode diferir.
+
+## 6. Como reproduzir
+```
+node tests/perft.js
+node tests/rules.js
+node tests/match.js base orig 300 50 4      # torneio pareado
+node tests/smp.js 3 300 60                  # 3 workers vs 1
+node tests/bench15.js 15000                 # nós/s e profundidade
+node build.js                               # gera index.html
+NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
+```
