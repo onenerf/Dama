@@ -1,0 +1,3 @@
+posições: 546
+entradas: 402 profundidade média: 16.0
+FIM

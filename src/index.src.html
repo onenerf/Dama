@@ -174,6 +174,9 @@ function fallbackBackend(onMsg) {
 const MEM_KEY = 'dama.memoria.v1', MEM_MAX = 40000, LEARN_MS = 1500;
 const mem = new Map();
 (() => { try { const a = JSON.parse(localStorage.getItem(MEM_KEY) || '[]'); for (let i = 0; i + 4 < a.length; i += 5) mem.set(a[i] + ',' + a[i + 1], a.slice(i, i + 5)); } catch (e) {} })();
+// memória de fábrica: aberturas analisadas a fundo no computador (não substitui entradas mais profundas)
+const MEM_SEED = /*__SEED__*/[];
+for (let i = 0; i + 4 < MEM_SEED.length; i += 5) { const e = MEM_SEED.slice(i, i + 5), k = e[0] + ',' + e[1], o = mem.get(k); if (!o || o[3] < e[3]) mem.set(k, e); }
 function memFlat() { const a = []; mem.forEach(e => a.push(e[0], e[1], e[2], e[3], e[4])); return a; }
 let memT = 0;
 function memSave() {

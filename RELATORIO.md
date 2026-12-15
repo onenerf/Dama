@@ -116,4 +116,20 @@ NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
   - O mesmo resultado mostra que mais velocidade (WASM, otimização) ainda renderia força.
 - **Sem comparação externa:** não existe outro motor com exatamente estas regras (parar ou continuar na promoção, fim por pontos). Por isso não há Elo absoluto nem comparação com Kallisto e similares.
 
-- Relógio alterado: pretas 20 s por lance (motor pensa até 20 s), vermelhas 15 s.
+## 8. Versão atual (memória + velocidade) — MEDIDO salvo indicação
+- **Relógio:** pretas 12 s por lance, vermelhas 15 s. O motor só sugere (seta); nunca joga sozinho.
+- **Velocidade:** avaliação incremental + detecção de captura por bitboard.
+  - A mesma busca de profundidade fixa leva ~1340 ms em vez de ~2020 ms, com os mesmos nós (~1,5× mais rápido).
+  - Verificação: 14654 + 35043 posições idênticas à versão de referência.
+  - Isso compensa quase toda a perda de 20 s → 12 s.
+- **Memória de aprendizado:**
+  - Ao fim de cada partida, o app reanalisa as posições, do fim para o início, e guarda nota, profundidade e lance no aparelho (localStorage). A busca consulta essa memória antes de tudo.
+  - Teste (`tests/learn_test.js`): o mesmo conjunto de 40 aberturas, 3 ciclos contra um adversário fixo. Pontuação de 40,6% → 59,4% → 68,8%.
+  - Ganha força contra linhas que se repetem (outro motor tende a repetir).
+- **Memória de fábrica:**
+  - 402 posições de abertura (lances 0–3, quem começar) analisadas a 20 s / 5 s, profundidade média 16. Vêm embutidas no app.
+  - ESTIMATIVA: ganho pequeno, concentrado na abertura.
+- **Rejeitados (300 partidas):**
+  - Pesos Texel w5 (dados mais profundos): +3 Elo, IC −32…+39.
+  - LMR agressivo: +13, IC −17…+43.
+- **Limite:** 3 damas contra 1 já é derrota por pontos. O erro decisivo aconteceu antes, e a memória só corrige linhas que já apareceram.
