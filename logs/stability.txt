@@ -1,0 +1,19 @@
+3s c3-d4 d15 228 | 15s c3-b4 d16 233 | 60s c3-b4 d19 239
+3s a3-b4 d15 7 | 15s a3-b4 d18 1 | 60s a1-b2 d20 2
+3s e1xg3 d16 2 | 15s e1xg3 d19 4 | 60s e1xg3 d20 -4
+3s a1-b2 d14 0 | 15s c3-d4 d17 6 | 60s c3-d4 d18 0
+3s e1xg3 d15 -16 | 15s e1xg3 d18 -10 | 60s e1xg3 d20 -12
+3s f2-e3 d14 -4 | 15s g3-f4 d16 -3 | 60s d2-e3 d18 -3
+3s e7-d6 d14 124 | 15s e7-d6 d16 124 | 60s e7-d6 d19 129
+3s a7-b6 d15 -1 | 15s a7-b6 d17 3 | 60s a7-b6 d19 0
+3s c7-b6 d14 68 | 15s g7-f6 d17 135 | 60s g7-f6 d20 153
+3s e7-d6 d15 -8 | 15s e7-d6 d18 -7 | 60s e7-d6 d19 -19
+3s a1-b2 d14 7 | 15s a1-b2 d17 5 | 60s a1-b2 d19 5
+3s h2-g3 d16 -136 | 15s f4-g5 d18 -237 | 60s f4-g5 d22 -240
+3s f4-e5 d18 -75 | 15s f4-e5 d21 -90 | 60s f4-e5 d23 -150
+3s a1-b2 d15 38 | 15s a1-b2 d19 21 | 60s a1-b2 d21 20
+3s f8-g7 d15 41 | 15s f8-g7 d18 124 | 60s f8-g7 d21 136
+3s f6-e5 d15 -19 | 15s f6-e5 d18 -23 | 60s f6-e5 d20 -26
+3s h8-g7 d15 -143 | 15s a7-b6 d17 -145 | 60s a7-b6 d19 -149
+3s b6-c5 d14 177 | 15s b6-c5 d17 192 | 60s b6-c5 d19 248
+posições 18: lance de 15s = lance de 60s em 16; lance de 3s = 60s em 11; troca com diferença > 1 pedra: 0

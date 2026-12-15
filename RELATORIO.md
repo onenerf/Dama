@@ -105,3 +105,13 @@ node tests/bench15.js 15000                 # nós/s e profundidade
 node build.js                               # gera index.html
 NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
 ```
+
+## 7. Análise de força absoluta (medido depois)
+- **Estabilidade do lance** (`tests/stability.js`, 18 posições de meio-jogo):
+  - O lance de 15 s foi o mesmo de 60 s em **16 de 18** posições, e nas 2 trocas a nota mudou menos de 1 pedra.
+  - Com 3 s, o lance foi o mesmo de 60 s em 11 de 18.
+  - Profundidade em 15 s no meio-jogo: 17–19 lances.
+- **Ganho com mais tempo:** 400 ms contra 100 ms por lance deu +72 =17 −31, **+124 Elo** (IC +78…+174, 120 partidas).
+  - A força ainda cresce muito com o tempo, então os torneios de 50 ms subestimam o motor do app (15 s).
+  - O mesmo resultado mostra que mais velocidade (WASM, otimização) ainda renderia força.
+- **Sem comparação externa:** não existe outro motor com exatamente estas regras (parar ou continuar na promoção, fim por pontos). Por isso não há Elo absoluto nem comparação com Kallisto e similares.

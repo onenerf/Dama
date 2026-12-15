@@ -18,3 +18,4 @@ module.exports = {
   raso9: { maxDepth: 9 },
 };
 module.exports.ponder = { ponder: true };
+module.exports.t400 = { timeMs: 400 }; module.exports.t100 = { timeMs: 100 };
