@@ -83,12 +83,12 @@ body.fs #board{border-radius:0}
   </header>
   <div class="clocks">
     <div class="clock" id="clkR"><span><i class="sw r"></i>Vermelhas</span><b id="tR">15.0</b></div>
-    <div class="clock" id="clkB"><span><i class="sw b"></i>Pretas</span><b id="tB">20.0</b></div>
+    <div class="clock" id="clkB"><span><i class="sw b"></i>Pretas</span><b id="tB">12.0</b></div>
   </div>
   <div id="fsBar">
     <div class="mini" id="fR"><span><i class="sw r"></i></span><b id="fRt">15</b></div>
     <button id="btnUndoFs" aria-label="Desfazer jogada"><span>↶ Desfazer</span></button>
-    <div class="mini" id="fB"><span><i class="sw b"></i></span><b id="fBt">20</b></div>
+    <div class="mini" id="fB"><span><i class="sw b"></i></span><b id="fBt">12</b></div>
     <button id="btnFsExit" aria-label="Sair da tela cheia"><span>✕</span></button>
   </div>
   <div id="boardWrap"><svg id="board" viewBox="0 0 800 800" aria-label="Tabuleiro"></svg></div>
@@ -97,6 +97,7 @@ body.fs #board{border-radius:0}
     <div id="msg">—</div>
     <div><span class="muted">Força:</span> <i class="sw b"></i>Pretas <b id="ptsB">12</b> × <b id="ptsR">12</b> Vermelhas<i class="sw r" style="margin-left:6px"></i> <span class="muted">(pedra 1, dama 3) · só damas: <span id="kcv">0</span>/20</span></div>
     <div><span class="muted">Última busca das pretas:</span> <span id="eng">—</span><span id="changed">mudou</span></div>
+    <div><span class="muted">Memória:</span> <span id="memv">0</span> <span class="muted">posições aprendidas</span> <span id="learnv"></span></div>
   </div>
   <div class="bar">
     <button id="btnUndo">↶ Desfazer jogada</button>
@@ -156,6 +157,7 @@ body.fs #board{border-radius:0}
   const Z1 = new Int32Array(64 * 5), Z2 = new Int32Array(64 * 5);
   for (let i = 0; i < 64 * 5; i++) { Z1[i] = rnd() | 0; Z2[i] = rnd() | 0; }
   const ZS1 = rnd() | 0, ZS2 = rnd() | 0;
+  const KCX = new Int32Array(64); for (let i = 1; i < 64; i++) KCX[i] = rnd() | 0; // contador de lances só de dama entra na chave da memória
 
   const WIN = 30000, MATE_TH = 29000, INF = 32000;
   const MAXPLY = 128, MAXMOVES = 256, STRIDE = 32;
@@ -207,6 +209,40 @@ body.fs #board{border-radius:0}
     const tt = opts.tt || allocTT(TT_BITS);
     const ttK1 = tt.k1, ttK2 = tt.k2, ttMove = tt.mv, ttScore = tt.sc, ttDepth = tt.dp, ttFlag = tt.fl;
     let ttAge = 0;
+
+    // ---- memória de aprendizado: posições analisadas a fundo, guardadas entre partidas ----
+    const L_BITS = 16, L_SIZE = 1 << L_BITS, L_MASK = L_SIZE - 1;
+    const lK1 = new Int32Array(L_SIZE), lK2 = new Int32Array(L_SIZE), lSc = new Int16Array(L_SIZE), lDp = new Int8Array(L_SIZE), lMv = new Int32Array(L_SIZE);
+    let lCount = 0;
+    const USE_LEARN = opts.learn !== false;
+    function learnAdd(k1, k2, sc, dp, mv) {
+      if (dp <= 0) return false;
+      let free = -1, worst = -1, wd = 999;
+      for (let j = 0; j < 4; j++) {
+        const i = (k1 + j) & L_MASK;
+        if (lDp[i] > 0 && lK1[i] === k1 && lK2[i] === k2) {
+          if (dp >= lDp[i]) { lSc[i] = sc; lDp[i] = dp; lMv[i] = mv; return true; }
+          return false;
+        }
+        if (lDp[i] === 0) { if (free < 0) free = i; }
+        else if (lDp[i] < wd) { wd = lDp[i]; worst = i; }
+      }
+      let i = free;
+      if (i < 0) { if (dp < wd) return false; i = worst; } else lCount++;
+      lK1[i] = k1; lK2[i] = k2; lSc[i] = sc; lDp[i] = dp; lMv[i] = mv;
+      return true;
+    }
+    function learnProbe(k1, k2) {
+      for (let j = 0; j < 4; j++) {
+        const i = (k1 + j) & L_MASK;
+        if (lDp[i] === 0) return -1;
+        if (lK1[i] === k1 && lK2[i] === k2) return i;
+      }
+      return -1;
+    }
+    function learnClear() { lDp.fill(0); lCount = 0; }
+    function learnDump() { const out = []; for (let i = 0; i < L_SIZE; i++) if (lDp[i] > 0) out.push(lK1[i], lK2[i], lSc[i], lDp[i], lMv[i]); return out; }
+    function learnLoad(a) { for (let i = 0; i + 4 < a.length + 0; i += 5) learnAdd(a[i] | 0, a[i + 1] | 0, a[i + 2] | 0, a[i + 3] | 0, a[i + 4] | 0); }
 
     const killer1 = new Int32Array(MAXPLY), killer2 = new Int32Array(MAXPLY);
     const hist = new Int32Array(64 * 64);
@@ -516,6 +552,14 @@ body.fs #board{border-radius:0}
       if (alpha < ma) { alpha = ma; if (alpha >= beta) return alpha; }
       if (beta > mb) { beta = mb; if (alpha >= beta) return alpha; }
       if (ply >= MAXPLY - 2) return evaluate();
+      if (lCount > 0 && USE_LEARN && depth > 0) {
+        const li = learnProbe(h1 ^ KCX[kc], h2);
+        if (li >= 0 && lDp[li] >= depth) {
+          let s = lSc[li];
+          if (s > MATE_TH) s -= ply; else if (s < -MATE_TH) s += ply;
+          return s;
+        }
+      }
 
       if (depth <= 0 && !sideHasCapture(side)) {
         if (!sideHasQuiet()) return -WIN + ply;
@@ -767,7 +811,7 @@ body.fs #board{border-radius:0}
       const el = Math.max(1, now() - R.startTime);
       return {
         depth: R.completedDepth, selDepth, score: R.score, nodes, nps: Math.round(nodes * 1000 / el),
-        timeMs: Math.round(el), best: R.n > 0 ? moveObj(0) : null, nMoves: R.nAll, bestKey: R.n > 0 ? moveKey(0) : 0,
+        timeMs: Math.round(el), best: R.n > 0 ? moveObj(0) : null, nMoves: R.nAll, bestKey: R.n > 0 ? moveKey(0) : 0, lk: [h1 ^ KCX[kc], h2],
       };
     }
 
@@ -842,7 +886,10 @@ body.fs #board{border-radius:0}
       setPosition, legalMoves, playMove, perft, think, startSearch, stepSearch, info, status, evaluate, clearTT,
       get side() { return side; }, get kc() { return kc; }, get hash() { return [h1, h2]; }, get board() { return b; },
       get gamePly() { return gamePly; }, get historyHashes() { const a = []; for (let i = 0; i < hp; i++) a.push([histH1[i], histH2[i]]); return a; },
-      setOnIter(f) { R.onIter = f; }, stop() { stopFlag = true; }, get searching() { return R.active; },
+      setOnIter(f) { R.onIter = f; },
+      learnAdd, learnClear, learnDump, learnLoad, get learnCount() { return lCount; },
+      learnKey() { return [h1 ^ KCX[kc], h2]; },
+      rootMoveKey() { return R.n > 0 ? moveKey(0) : 0; }, stop() { stopFlag = true; }, get searching() { return R.active; },
       weights: W, setWeights,
     };
   }
@@ -882,13 +929,17 @@ body.fs #board{border-radius:0}
 
 </script>
 <script id="workerSrc" type="text/plain">
-// Lógica do Web Worker: busca em fatias para poder ser interrompida/trocada a qualquer momento.
+// Lógica do Web Worker: busca em fatias (pode ser interrompida/trocada a qualquer momento),
+// memória de aprendizado e análise pós-partida.
 function workerMain(port, D, slice) {
-  var eng = null, job = null, ttBits = 22;
+  var eng = null, job = null, ttBits = 22, pendingLearn = null;
+  function ensure() { if (!eng) { eng = D.createEngine({ ttBits: ttBits }); if (pendingLearn) { eng.learnLoad(pendingLearn); pendingLearn = null; } } }
   port.onmessage = function (ev) {
     var m = ev.data;
-    if (m.cmd === 'init') { ttBits = m.ttBits || 22; if (!eng) eng = D.createEngine({ ttBits: ttBits }); return; }
-    if (!eng) eng = D.createEngine({ ttBits: ttBits });
+    if (m.cmd === 'init') { ttBits = m.ttBits || 22; ensure(); return; }
+    ensure();
+    if (m.cmd === 'learnLoad') { eng.learnLoad(m.arr); return; }
+    if (m.cmd === 'learnAdd') { eng.learnAdd(m.e[0], m.e[1], m.e[2], m.e[3], m.e[4]); return; }
     if (m.cmd === 'stop') { job = null; return; }
     if (m.cmd === 'go') {
       eng.setPosition(m.board, m.side, m.kc, m.hist, m.ply);
@@ -896,10 +947,15 @@ function workerMain(port, D, slice) {
       job = { id: m.id, ponder: !!m.ponder, lastKey: -1, lastDepth: -1 };
       loop(job);
     }
+    if (m.cmd === 'analyze') { // posições em ordem (do fim da partida para o começo)
+      job = { id: m.id, analyze: true, list: m.positions, i: 0, timeMs: m.timeMs, running: false };
+      loop(job);
+    }
   };
   function loop(j) {
     setTimeout(function () {
       if (job !== j) return;
+      if (j.analyze) return stepAnalyze(j);
       var done = eng.stepSearch(slice);
       var inf = eng.info();
       if (!j.ponder && (inf.depth !== j.lastDepth || inf.bestKey !== j.lastKey)) {
@@ -910,6 +966,26 @@ function workerMain(port, D, slice) {
       else loop(j);
     }, 0);
   }
+  function stepAnalyze(j) {
+    if (!j.running) {
+      if (j.i >= j.list.length) { port.postMessage({ id: j.id, type: 'analyzeDone' }); job = null; return; }
+      var p = j.list[j.i];
+      eng.setPosition(p.board, p.side, p.kc, p.hist, p.ply);
+      if (eng.status().over || eng.legalMoves().length < 2) { j.i++; port.postMessage({ id: j.id, type: 'analyzed' }); return loop(j); }
+      eng.setPosition(p.board, p.side, p.kc, p.hist, p.ply);
+      eng.startSearch({ timeMs: j.timeMs });
+      j.running = true;
+    }
+    if (eng.stepSearch(slice)) {
+      var inf = eng.info();
+      j.running = false; j.i++;
+      var e = null;
+      var mate = Math.abs(inf.score) > D.MATE_TH; // vitória/derrota forçada encontrada = resultado provado
+      if (inf.best && (inf.depth >= 8 || mate)) { e = [inf.lk[0], inf.lk[1], inf.score, mate ? Math.max(inf.depth, 24) : inf.depth, inf.bestKey]; eng.learnAdd(e[0], e[1], e[2], e[3], e[4]); }
+      port.postMessage({ id: j.id, type: 'analyzed', entry: e });
+    }
+    loop(j);
+  }
 }
 
 </script>
@@ -919,7 +995,7 @@ function workerMain(port, D, slice) {
 const D = window.Dama;
 const $ = id => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
-const TURN_MS_B = 20000, TURN_MS_R = 15000; // pretas 20 s, vermelhas 15 s
+const TURN_MS_B = 12000, TURN_MS_R = 15000; // pretas 12 s, vermelhas 15 s
 // seta aparece logo após o lance das vermelhas: assim que a busca chega à profundidade 10 (ou 0,4 s)
 const ARROW_MIN_DEPTH = 10, ARROW_MAX_WAIT_MS = 400;
 
@@ -954,7 +1030,9 @@ function makeBackend(onMsg) {
     list.forEach(w => { try { w.terminate(); } catch (x) {} });
     backend = fallbackBackend(onMsg); startThinking();
   }
-  return { n: list.length, post: f => list.forEach((w, k) => w.postMessage(f(k))) };
+  const b = { n: list.length, post: f => list.forEach((w, k) => w.postMessage(f(k))) };
+  memSendAll(b);
+  return b;
 }
 function fallbackBackend(onMsg) {
   workerMode = 'principal';
@@ -962,8 +1040,34 @@ function fallbackBackend(onMsg) {
   const port = { postMessage: m => setTimeout(() => onMsg(0, m), 0), onmessage: null };
   new Function('port', 'D', $('workerSrc').textContent + '\nworkerMain(port, D, 40);')(port, D);
   port.onmessage({ data: { cmd: 'init', ttBits: 20 } });
-  return { n: 1, post: f => port.onmessage({ data: f(0) }) };
+  const b = { n: 1, post: f => port.onmessage({ data: f(0) }) };
+  memSendAll(b);
+  return b;
 }
+
+// ---------- memória de aprendizado (fica no aparelho, entre partidas) ----------
+// Cada entrada: [chave1, chave2, nota, profundidade, lance]. O motor consulta essa memória em toda a busca.
+const MEM_KEY = 'dama.memoria.v1', MEM_MAX = 40000, LEARN_MS = 1500;
+const mem = new Map();
+(() => { try { const a = JSON.parse(localStorage.getItem(MEM_KEY) || '[]'); for (let i = 0; i + 4 < a.length; i += 5) mem.set(a[i] + ',' + a[i + 1], a.slice(i, i + 5)); } catch (e) {} })();
+function memFlat() { const a = []; mem.forEach(e => a.push(e[0], e[1], e[2], e[3], e[4])); return a; }
+let memT = 0;
+function memSave() {
+  clearTimeout(memT);
+  memT = setTimeout(() => {
+    if (mem.size > MEM_MAX) { const arr = [...mem.values()].sort((x, y) => y[3] - x[3]).slice(0, MEM_MAX); mem.clear(); arr.forEach(e => mem.set(e[0] + ',' + e[1], e)); }
+    try { localStorage.setItem(MEM_KEY, JSON.stringify(memFlat())); } catch (e) {}
+  }, 800);
+}
+function memAdd(e) {
+  if (!e || !(e[3] >= 8)) return;
+  const k = e[0] + ',' + e[1], o = mem.get(k);
+  if (o && o[3] > e[3]) return;
+  mem.set(k, e); memSave();
+  if (backend) backend.post(() => ({ cmd: 'learnAdd', e }));
+  $('memv').textContent = mem.size;
+}
+function memSendAll(b) { b.post(() => ({ cmd: 'learnLoad', arr: memFlat() })); }
 
 // ---------- estado ----------
 const rules = D.createEngine({ ttBits: 8 });
@@ -1101,7 +1205,14 @@ svg.addEventListener('click', ev => {
   render();
 });
 
+function rememberLatest() {
+  const i = st.latest;
+  if (!i || !i.lk || !i.best || i.nMoves < 2) return;
+  const mate = Math.abs(i.score) > D.MATE_TH;
+  if (i.depth >= 10 || mate) memAdd([i.lk[0], i.lk[1], i.score, mate ? Math.max(i.depth, 24) : i.depth, i.bestKey]);
+}
 function doMove(m) {
+  if (rules.side === 1 && st.thinking) rememberLatest(); // jogou antes do fim: guarda o que já foi calculado
   game.play(m);
   st.sel = null; st.prefix = [];
   onPosition();
@@ -1117,7 +1228,25 @@ function onPosition() {
   st.turnStart = performance.now(); st.clockZero = false;
   updatePanel();
   startThinking();
+  if (st.over) startLearning();
   render();
+}
+
+// análise pós-partida: revê todas as posições da partida, do fim para o começo, e guarda na memória
+function startLearning() {
+  if (!backend || game.moves.length < 2) return;
+  const all = game.moves.slice(), list = [];
+  for (let k = all.length - 1; k >= 0; k--) { game.moves = all.slice(0, k); game.sync(); list.push(game.snapshot()); }
+  game.moves = all; game.sync();
+  const n = backend.n, id = ++st.searchId;
+  st.learn = { id, total: list.length, done: 0, added: 0 };
+  backend.post(k => ({ cmd: 'analyze', id, timeMs: LEARN_MS, positions: list.filter((_, i) => i % n === k) }));
+  showLearn();
+}
+function showLearn() {
+  const L = st.learn, el = $('learnv');
+  if (!L) { el.textContent = ''; return; }
+  el.textContent = L.done >= L.total ? `· partida aprendida (+${L.added})` : `· aprendendo com a partida ${L.done}/${L.total}…`;
 }
 
 function startThinking() {
@@ -1139,6 +1268,11 @@ function startThinking() {
 function restartThinking() { startThinking(); }
 
 function onEngine(k, m) {
+  if (m.type === 'analyzed' || m.type === 'analyzeDone') {
+    if (!st.learn || m.id !== st.learn.id) return;
+    if (m.type === 'analyzed') { st.learn.done++; if (m.entry) { const before = mem.size; memAdd(m.entry); if (mem.size > before) st.learn.added++; } }
+    showLearn(); return;
+  }
   if (m.id !== st.searchId || rules.side !== 1 || st.over) return;
   if (m.type !== 'info' && m.type !== 'done') return;
   st.wInfo[k] = m.info;
@@ -1154,10 +1288,11 @@ function onEngine(k, m) {
   }
   const n = backend ? backend.n : 1;
   let done = 0; for (let j = 0; j < n; j++) if (st.wDone[j]) done++;
-  if (done === n) st.thinking = false;
+  if (done === n) { st.thinking = false; }
   if (!best) return;
   st.latest = Object.assign({}, best, { nodes, nps, depth: depth === 99 ? best.depth : depth });
   showEngineLine(st.latest, done === n);
+  if (done === n) rememberLatest();
   maybeArrow();
 }
 function maybeArrow() {
@@ -1260,6 +1395,7 @@ window.addEventListener('resize', fitBoard);
 
 // ---------- início ----------
 backend = makeBackend(onEngine);
+$('memv').textContent = mem.size;
 game.reset(prefs.first === -1 ? -1 : 1);
 st.legal = rules.legalMoves(false);
 render(); updatePanel();
@@ -1269,7 +1405,7 @@ function loadPosition(board, side) { // usado nos testes automáticos
   game.startBoard = Int8Array.from(board); game.startSide = side; game.moves = [];
   st.started = true; st.sel = null; st.prefix = []; $('overlay').classList.remove('on'); onPosition();
 }
-window.__dama = { st, game, rules, loadPosition, get backend() { return backend; }, get mode() { return workerMode; } };
+window.__dama = { st, game, rules, loadPosition, mem, refresh: () => onPosition(), get backend() { return backend; }, get mode() { return workerMode; } };
 })();
 </script>
 <script>try{if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(function(){})}catch(e){}</script>

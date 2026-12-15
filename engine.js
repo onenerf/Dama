@@ -44,6 +44,7 @@
   const Z1 = new Int32Array(64 * 5), Z2 = new Int32Array(64 * 5);
   for (let i = 0; i < 64 * 5; i++) { Z1[i] = rnd() | 0; Z2[i] = rnd() | 0; }
   const ZS1 = rnd() | 0, ZS2 = rnd() | 0;
+  const KCX = new Int32Array(64); for (let i = 1; i < 64; i++) KCX[i] = rnd() | 0; // contador de lances só de dama entra na chave da memória
 
   const WIN = 30000, MATE_TH = 29000, INF = 32000;
   const MAXPLY = 128, MAXMOVES = 256, STRIDE = 32;
@@ -95,6 +96,40 @@
     const tt = opts.tt || allocTT(TT_BITS);
     const ttK1 = tt.k1, ttK2 = tt.k2, ttMove = tt.mv, ttScore = tt.sc, ttDepth = tt.dp, ttFlag = tt.fl;
     let ttAge = 0;
+
+    // ---- memória de aprendizado: posições analisadas a fundo, guardadas entre partidas ----
+    const L_BITS = 16, L_SIZE = 1 << L_BITS, L_MASK = L_SIZE - 1;
+    const lK1 = new Int32Array(L_SIZE), lK2 = new Int32Array(L_SIZE), lSc = new Int16Array(L_SIZE), lDp = new Int8Array(L_SIZE), lMv = new Int32Array(L_SIZE);
+    let lCount = 0;
+    const USE_LEARN = opts.learn !== false;
+    function learnAdd(k1, k2, sc, dp, mv) {
+      if (dp <= 0) return false;
+      let free = -1, worst = -1, wd = 999;
+      for (let j = 0; j < 4; j++) {
+        const i = (k1 + j) & L_MASK;
+        if (lDp[i] > 0 && lK1[i] === k1 && lK2[i] === k2) {
+          if (dp >= lDp[i]) { lSc[i] = sc; lDp[i] = dp; lMv[i] = mv; return true; }
+          return false;
+        }
+        if (lDp[i] === 0) { if (free < 0) free = i; }
+        else if (lDp[i] < wd) { wd = lDp[i]; worst = i; }
+      }
+      let i = free;
+      if (i < 0) { if (dp < wd) return false; i = worst; } else lCount++;
+      lK1[i] = k1; lK2[i] = k2; lSc[i] = sc; lDp[i] = dp; lMv[i] = mv;
+      return true;
+    }
+    function learnProbe(k1, k2) {
+      for (let j = 0; j < 4; j++) {
+        const i = (k1 + j) & L_MASK;
+        if (lDp[i] === 0) return -1;
+        if (lK1[i] === k1 && lK2[i] === k2) return i;
+      }
+      return -1;
+    }
+    function learnClear() { lDp.fill(0); lCount = 0; }
+    function learnDump() { const out = []; for (let i = 0; i < L_SIZE; i++) if (lDp[i] > 0) out.push(lK1[i], lK2[i], lSc[i], lDp[i], lMv[i]); return out; }
+    function learnLoad(a) { for (let i = 0; i + 4 < a.length + 0; i += 5) learnAdd(a[i] | 0, a[i + 1] | 0, a[i + 2] | 0, a[i + 3] | 0, a[i + 4] | 0); }
 
     const killer1 = new Int32Array(MAXPLY), killer2 = new Int32Array(MAXPLY);
     const hist = new Int32Array(64 * 64);
@@ -404,6 +439,14 @@
       if (alpha < ma) { alpha = ma; if (alpha >= beta) return alpha; }
       if (beta > mb) { beta = mb; if (alpha >= beta) return alpha; }
       if (ply >= MAXPLY - 2) return evaluate();
+      if (lCount > 0 && USE_LEARN && depth > 0) {
+        const li = learnProbe(h1 ^ KCX[kc], h2);
+        if (li >= 0 && lDp[li] >= depth) {
+          let s = lSc[li];
+          if (s > MATE_TH) s -= ply; else if (s < -MATE_TH) s += ply;
+          return s;
+        }
+      }
 
       if (depth <= 0 && !sideHasCapture(side)) {
         if (!sideHasQuiet()) return -WIN + ply;
@@ -655,7 +698,7 @@
       const el = Math.max(1, now() - R.startTime);
       return {
         depth: R.completedDepth, selDepth, score: R.score, nodes, nps: Math.round(nodes * 1000 / el),
-        timeMs: Math.round(el), best: R.n > 0 ? moveObj(0) : null, nMoves: R.nAll, bestKey: R.n > 0 ? moveKey(0) : 0,
+        timeMs: Math.round(el), best: R.n > 0 ? moveObj(0) : null, nMoves: R.nAll, bestKey: R.n > 0 ? moveKey(0) : 0, lk: [h1 ^ KCX[kc], h2],
       };
     }
 
@@ -730,7 +773,10 @@
       setPosition, legalMoves, playMove, perft, think, startSearch, stepSearch, info, status, evaluate, clearTT,
       get side() { return side; }, get kc() { return kc; }, get hash() { return [h1, h2]; }, get board() { return b; },
       get gamePly() { return gamePly; }, get historyHashes() { const a = []; for (let i = 0; i < hp; i++) a.push([histH1[i], histH2[i]]); return a; },
-      setOnIter(f) { R.onIter = f; }, stop() { stopFlag = true; }, get searching() { return R.active; },
+      setOnIter(f) { R.onIter = f; },
+      learnAdd, learnClear, learnDump, learnLoad, get learnCount() { return lCount; },
+      learnKey() { return [h1 ^ KCX[kc], h2]; },
+      rootMoveKey() { return R.n > 0 ? moveKey(0) : 0; }, stop() { stopFlag = true; }, get searching() { return R.active; },
       weights: W, setWeights,
     };
   }

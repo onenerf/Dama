@@ -1,10 +1,14 @@
-// Lógica do Web Worker: busca em fatias para poder ser interrompida/trocada a qualquer momento.
+// Lógica do Web Worker: busca em fatias (pode ser interrompida/trocada a qualquer momento),
+// memória de aprendizado e análise pós-partida.
 function workerMain(port, D, slice) {
-  var eng = null, job = null, ttBits = 22;
+  var eng = null, job = null, ttBits = 22, pendingLearn = null;
+  function ensure() { if (!eng) { eng = D.createEngine({ ttBits: ttBits }); if (pendingLearn) { eng.learnLoad(pendingLearn); pendingLearn = null; } } }
   port.onmessage = function (ev) {
     var m = ev.data;
-    if (m.cmd === 'init') { ttBits = m.ttBits || 22; if (!eng) eng = D.createEngine({ ttBits: ttBits }); return; }
-    if (!eng) eng = D.createEngine({ ttBits: ttBits });
+    if (m.cmd === 'init') { ttBits = m.ttBits || 22; ensure(); return; }
+    ensure();
+    if (m.cmd === 'learnLoad') { eng.learnLoad(m.arr); return; }
+    if (m.cmd === 'learnAdd') { eng.learnAdd(m.e[0], m.e[1], m.e[2], m.e[3], m.e[4]); return; }
     if (m.cmd === 'stop') { job = null; return; }
     if (m.cmd === 'go') {
       eng.setPosition(m.board, m.side, m.kc, m.hist, m.ply);
@@ -12,10 +16,15 @@ function workerMain(port, D, slice) {
       job = { id: m.id, ponder: !!m.ponder, lastKey: -1, lastDepth: -1 };
       loop(job);
     }
+    if (m.cmd === 'analyze') { // posições em ordem (do fim da partida para o começo)
+      job = { id: m.id, analyze: true, list: m.positions, i: 0, timeMs: m.timeMs, running: false };
+      loop(job);
+    }
   };
   function loop(j) {
     setTimeout(function () {
       if (job !== j) return;
+      if (j.analyze) return stepAnalyze(j);
       var done = eng.stepSearch(slice);
       var inf = eng.info();
       if (!j.ponder && (inf.depth !== j.lastDepth || inf.bestKey !== j.lastKey)) {
@@ -25,5 +34,25 @@ function workerMain(port, D, slice) {
       if (done) { if (!j.ponder) port.postMessage({ id: j.id, type: 'done', info: inf }); job = null; }
       else loop(j);
     }, 0);
+  }
+  function stepAnalyze(j) {
+    if (!j.running) {
+      if (j.i >= j.list.length) { port.postMessage({ id: j.id, type: 'analyzeDone' }); job = null; return; }
+      var p = j.list[j.i];
+      eng.setPosition(p.board, p.side, p.kc, p.hist, p.ply);
+      if (eng.status().over || eng.legalMoves().length < 2) { j.i++; port.postMessage({ id: j.id, type: 'analyzed' }); return loop(j); }
+      eng.setPosition(p.board, p.side, p.kc, p.hist, p.ply);
+      eng.startSearch({ timeMs: j.timeMs });
+      j.running = true;
+    }
+    if (eng.stepSearch(slice)) {
+      var inf = eng.info();
+      j.running = false; j.i++;
+      var e = null;
+      var mate = Math.abs(inf.score) > D.MATE_TH; // vitória/derrota forçada encontrada = resultado provado
+      if (inf.best && (inf.depth >= 8 || mate)) { e = [inf.lk[0], inf.lk[1], inf.score, mate ? Math.max(inf.depth, 24) : inf.depth, inf.bestKey]; eng.learnAdd(e[0], e[1], e[2], e[3], e[4]); }
+      port.postMessage({ id: j.id, type: 'analyzed', entry: e });
+    }
+    loop(j);
   }
 }
