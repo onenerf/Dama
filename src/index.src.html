@@ -118,7 +118,9 @@ body.fs #board{border-radius:0}
 const D = window.Dama;
 const $ = id => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
-const TURN_MS = 15000, ARROW_AT_MS = 8000; // seta com 7 s restantes
+const TURN_MS = 15000;
+// seta aparece logo após o lance das vermelhas: assim que a busca chega à profundidade 10 (ou 0,4 s)
+const ARROW_MIN_DEPTH = 10, ARROW_MAX_WAIT_MS = 400;
 
 // ---------- preferências ----------
 const prefs = (() => { try { return JSON.parse(localStorage.getItem('dama.prefs') || '{}') || {}; } catch (e) { return {}; } })();
@@ -360,7 +362,7 @@ function onEngine(k, m) {
 function maybeArrow() {
   const inf = st.latest; if (!inf || !inf.best) return;
   const el = performance.now() - st.turnStart;
-  if (!st.arrowShown && (el >= ARROW_AT_MS || inf.nMoves === 1)) {
+  if (!st.arrowShown && (inf.depth >= ARROW_MIN_DEPTH || el >= ARROW_MAX_WAIT_MS || inf.nMoves === 1)) {
     st.arrowShown = true; st.arrowMove = inf.best; st.shownKey = inf.bestKey; render();
   } else if (st.arrowShown && inf.bestKey !== st.shownKey) {
     st.arrowMove = inf.best; st.shownKey = inf.bestKey; st.pulse = true; render();

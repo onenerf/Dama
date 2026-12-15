@@ -21,12 +21,12 @@ const path = require('path');
     await page.mouse.click(box.x + (c + .5) * box.width / 8, box.y + (7 - r + .5) * box.height / 8);
   }
   const arrowCount = () => page.locator('g.arrow').count();
-  await page.waitForTimeout(2000);
-  ok(await arrowCount() === 0, 'sem seta antes dos 7 s restantes');
+  await page.waitForTimeout(1000);
+  ok(await arrowCount() === 1, 'seta aparece logo no início do turno das pretas');
   const mode = await page.evaluate(() => window.__dama.mode);
   ok(mode === 'worker', 'motor rodando em Web Worker (' + mode + ')');
-  await page.waitForTimeout(6500);
-  ok(await arrowCount() === 1, 'seta aparece com 7 s restantes');
+  await page.waitForTimeout(7500);
+  ok(await arrowCount() === 1, 'seta continua durante a busca');
   const eng1 = await page.textContent('#eng'); console.log('     status:', eng1);
   await shot('ui1');
   await page.waitForTimeout(7000);
@@ -51,8 +51,8 @@ const path = require('path');
   ok(await arrowCount() === 0, 'jogar antes cancela cálculo, sem seta');
   // desfazer: volta às pretas e recalcula
   await page.click('#btnUndo');
-  await page.waitForTimeout(8600);
-  ok(await page.evaluate(() => window.__dama.rules.side) === 1 && await arrowCount() === 1, 'desfazer volta e recalcula (seta em 7 s)');
+  await page.waitForTimeout(1000);
+  ok(await page.evaluate(() => window.__dama.rules.side) === 1 && await arrowCount() === 1, 'desfazer volta e recalcula (seta logo)');
   // posição com lance único: seta imediata
   const B = (spec) => { const b = new Array(64).fill(0); for (const k in spec) b[S(k)] = spec[k]; return b; };
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ c3: 1, d4: -1, h8: -2, a1: 1 }));
@@ -74,7 +74,7 @@ const path = require('path');
   ok(await page.evaluate(() => window.__dama.rules.board[38] === 2 && window.__dama.rules.board[45] === 0 && window.__dama.rules.board[50] === 0), 'continuar capturando como dama (casa a casa)');
   // dama: captura múltipla com seta contínua
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ f4: 2, d6: -1, b6: -1, b4: -1, g5: -1, h8: -1 }));
-  await page.waitForTimeout(9000);
+  await page.waitForTimeout(1500);
   ok(await page.locator('g.arrow path').count() === 1, 'captura múltipla = uma única seta (caminho contínuo)');
   await shot('ui_multi');
   // fim de partida

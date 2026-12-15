@@ -83,7 +83,7 @@ Não há tabela de finais por retroanálise: com a regra dos 20 lances só de da
 
 ## 4. Interface — MEDIDO (Chromium, tela 412×915)
 - 21 verificações automáticas (`tests/ui.js`) e o plano B sem Worker (`tests/ui_fallback.js`), todas OK.
-- Verificado: pergunta "Quem começa?", seta só com 7 s restantes, seta imediata com lance único e seta única para captura múltipla.
+- Verificado: pergunta "Quem começa?", seta logo após o lance das vermelhas (~0,2 s, prof. 10+) e se move até 15 s, seta imediata com lance único e seta única para captura múltipla.
 - Verificado: o motor nunca joga sozinho (relógio zerado só pisca), jogar antes cancela e limpa a seta, e "Desfazer" recalcula.
 - Verificado: promoção no meio da captura (tocar a dama para parar ou continuar), mensagem de fim com o motivo, tela cheia com Desfazer fora do tabuleiro e área de 44 px, sem rolagem horizontal e sem erros no console.
 - Ainda não verificado: toque real no S25 e o comportamento do Chrome do Android com tela cheia dentro de páginas incorporadas. Em páginas incorporadas, a tela cheia do navegador pode ser recusada; aí entra o modo tela cheia da própria página, com um ✕ para sair.
