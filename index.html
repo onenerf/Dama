@@ -80,12 +80,12 @@ body.fs #board{border-radius:0}
   </header>
   <div class="clocks">
     <div class="clock" id="clkR"><span><i class="sw r"></i>Vermelhas</span><b id="tR">15.0</b></div>
-    <div class="clock" id="clkB"><span><i class="sw b"></i>Pretas</span><b id="tB">15.0</b></div>
+    <div class="clock" id="clkB"><span><i class="sw b"></i>Pretas</span><b id="tB">20.0</b></div>
   </div>
   <div id="fsBar">
     <div class="mini" id="fR"><span><i class="sw r"></i></span><b id="fRt">15</b></div>
     <button id="btnUndoFs" aria-label="Desfazer jogada"><span>↶ Desfazer</span></button>
-    <div class="mini" id="fB"><span><i class="sw b"></i></span><b id="fBt">15</b></div>
+    <div class="mini" id="fB"><span><i class="sw b"></i></span><b id="fBt">20</b></div>
     <button id="btnFsExit" aria-label="Sair da tela cheia"><span>✕</span></button>
   </div>
   <div id="boardWrap"><svg id="board" viewBox="0 0 800 800" aria-label="Tabuleiro"></svg></div>
@@ -916,7 +916,7 @@ function workerMain(port, D, slice) {
 const D = window.Dama;
 const $ = id => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
-const TURN_MS = 15000;
+const TURN_MS_B = 20000, TURN_MS_R = 15000; // pretas 20 s, vermelhas 15 s
 // seta aparece logo após o lance das vermelhas: assim que a busca chega à profundidade 10 (ou 0,4 s)
 const ARROW_MIN_DEPTH = 10, ARROW_MAX_WAIT_MS = 400;
 
@@ -1127,7 +1127,7 @@ function startThinking() {
   const snap = snapshot(), id = st.searchId, n = backend.n;
   if (snap.side === 1) {
     st.thinking = true;
-    backend.post(k => ({ cmd: 'go', id, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: TURN_MS, split: n > 1 ? { k, n } : null }));
+    backend.post(k => ({ cmd: 'go', id, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: TURN_MS_B, split: n > 1 ? { k, n } : null }));
   } else {
     st.thinking = false; // pondera no tempo das vermelhas (só enche as tabelas; não mostra nada)
     backend.post(() => ({ cmd: 'go', id, ponder: true, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: 60000 }));
@@ -1199,10 +1199,10 @@ function updatePanel() {
 // ---------- relógio ----------
 function tick() {
   const now = performance.now();
-  let tb = TURN_MS, tr = TURN_MS;
+  let tb = TURN_MS_B, tr = TURN_MS_R;
   const active = st.started && !st.over;
   if (active) {
-    const left = Math.max(0, TURN_MS - (now - st.turnStart));
+    const left = Math.max(0, (rules.side === 1 ? TURN_MS_B : TURN_MS_R) - (now - st.turnStart));
     if (rules.side === 1) tb = left; else tr = left;
     if (left === 0) st.clockZero = true;
     if (rules.side === 1) maybeArrow();

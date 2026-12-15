@@ -29,8 +29,8 @@ const path = require('path');
   ok(await arrowCount() === 1, 'seta continua durante a busca');
   const eng1 = await page.textContent('#eng'); console.log('     status:', eng1);
   await shot('ui1');
-  await page.waitForTimeout(7000);
-  ok(await page.evaluate(() => document.querySelector('#clkB').classList.contains('zero')), 'relógio zerado pisca');
+  await page.waitForTimeout(12000);
+  ok(await page.evaluate(() => document.querySelector('#clkB').classList.contains('zero')), 'relógio das pretas (20 s) zerado pisca');
   ok(await arrowCount() === 1 && await page.evaluate(() => window.__dama.rules.side) === 1, 'motor não joga sozinho; seta fica');
   const eng2 = await page.textContent('#eng'); console.log('     status final:', eng2);
   // joga lance sugerido tocando nas casas

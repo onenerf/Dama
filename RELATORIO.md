@@ -115,3 +115,5 @@ NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
   - A força ainda cresce muito com o tempo, então os torneios de 50 ms subestimam o motor do app (15 s).
   - O mesmo resultado mostra que mais velocidade (WASM, otimização) ainda renderia força.
 - **Sem comparação externa:** não existe outro motor com exatamente estas regras (parar ou continuar na promoção, fim por pontos). Por isso não há Elo absoluto nem comparação com Kallisto e similares.
+
+- Relógio alterado: pretas 20 s por lance (motor pensa até 20 s), vermelhas 15 s.
