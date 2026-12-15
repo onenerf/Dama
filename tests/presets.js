@@ -19,3 +19,4 @@ module.exports = {
 };
 module.exports.ponder = { ponder: true };
 module.exports.t400 = { timeMs: 400 }; module.exports.t100 = { timeMs: 100 };
+module.exports.lmrAgg = { lmrI: 2, lmr2I: 6, lmr2D: 5 };

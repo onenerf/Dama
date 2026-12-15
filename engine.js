@@ -27,6 +27,15 @@
     }
   }
   const DARK = Int8Array.from(DARKL);
+  // máscaras de colunas (64 bits em 2x32) para detecção de captura por bitboard
+  function colMask(f) { let lo = 0, hi = 0; for (let sq = 0; sq < 64; sq++) if (f(sq & 7)) { if (sq < 32) lo |= 1 << sq; else hi |= 1 << (sq - 32); } return [lo, hi]; }
+  const [C5L, C5H] = colMask(c => c <= 5), [C2L, C2H] = colMask(c => c >= 2), [C6L, C6H] = colMask(c => c <= 6), [C1L, C1H] = colMask(c => c >= 1);
+  // casas atrás de cada casa (para 'pedras ligadas'), em máscaras de 64 bits (2x32)
+  const BEH_B = new Int32Array(128), BEH_R = new Int32Array(128);
+  for (let sq = 0; sq < 64; sq++) for (const [arr, ds] of [[BEH_B, [2, 3]], [BEH_R, [0, 1]]]) for (const d of ds) {
+    const t = NEXT[sq * 4 + d]; if (t < 0) continue;
+    if (t < 32) arr[sq * 2] |= 1 << t; else arr[sq * 2 + 1] |= 1 << (t - 32);
+  }
   // cone à frente de cada casa (para pedra preta subindo e vermelha descendo): máscaras de 64 bits em 2x32
   const CONE_B = new Int32Array(128), CONE_R = new Int32Array(128);
   for (let sq = 0; sq < 64; sq++) {
@@ -74,6 +83,7 @@
     const USE_LMR = opts.lmr !== undefined ? !!opts.lmr : true;
     const USE_THREAT_EXT = !!opts.threatExt;
     const USE_ASP = !!opts.asp, PV_TT = !!opts.pvTT;
+    const LMR_I = opts.lmrI || 3, LMR2_I = opts.lmr2I || 8, LMR2_D = opts.lmr2D || 6;
     const TT_BITS = opts.ttBits || 22;
     const TT_SIZE = 1 << TT_BITS, TT_MASK = TT_SIZE - 1;
 
@@ -86,7 +96,7 @@
     let hp = 0;
 
     const MV = new Int32Array(MAXPLY * MAXMOVES * STRIDE);
-    const MSC = new Int32Array(MAXPLY * MAXMOVES);
+    const MSC = new Int32Array(MAXPLY * MAXMOVES), ORD = new Int32Array(MAXPLY * MAXMOVES);
     const NMV = new Int32Array(MAXPLY);
     const undoCap = new Int8Array(MAXPLY * 12);
     const undoPiece = new Int8Array(MAXPLY);
@@ -217,7 +227,8 @@
 
     function genMoves(ply, dedupe) {
       gBase = ply * MAXMOVES * STRIDE; gCount = 0; gSide = side; gDedupe = dedupe !== false;
-      for (let i = 0; i < 32; i++) {
+      const anyCap = sideHasCapture(side);
+      for (let i = 0; anyCap && i < 32; i++) {
         const sq = DARK[i], p = b[sq];
         if (p * side <= 0) continue;
         if (p === 1 || p === -1) {
@@ -265,18 +276,35 @@
     }
 
     // ---- fazer / desfazer ----
+    // ---- estado incremental da avaliação: somas das tabelas por casa e bitboards ----
+    let eMo = 0, eMe = 0, eKs = 0, oBl = 0, oBh = 0, oRl = 0, oRh = 0, mBl = 0, mBh = 0, mRl = 0, mRh = 0;
+    function tog(sq, p, sg) {
+      if (p === 1) { eMo += sg * pstO[sq]; eMe += sg * pstE[sq]; }
+      else if (p === -1) { eMo -= sg * pstO[63 - sq]; eMe -= sg * pstE[63 - sq]; }
+      else if (p === 2) eKs += sg * pstKing[sq];
+      else eKs -= sg * pstKing[63 - sq];
+      if (sq < 32) { const bit = 1 << sq; if (p > 0) { oBl ^= bit; if (p === 1) mBl ^= bit; } else { oRl ^= bit; if (p === -1) mRl ^= bit; } }
+      else { const bit = 1 << (sq - 32); if (p > 0) { oBh ^= bit; if (p === 1) mBh ^= bit; } else { oRh ^= bit; if (p === -1) mRh ^= bit; } }
+    }
+    function computeIncr() {
+      eMo = eMe = eKs = oBl = oBh = oRl = oRh = mBl = mBh = mRl = mRh = 0;
+      for (let sq = 0; sq < 64; sq++) if (b[sq]) tog(sq, b[sq], 1);
+    }
+
     function makeMove(o, ply) {
       const from = MV[o + F_FROM], to = MV[o + F_TO], nc = MV[o + F_NC];
       const p = b[from];
       undoPiece[ply] = p; undoKc[ply] = kc;
       b[from] = 0; h1 ^= Z1[from * 5 + p + 2]; h2 ^= Z2[from * 5 + p + 2];
+      tog(from, p, -1);
       const s = p > 0 ? 0 : 1, os = 1 - s;
       let np = p;
       if (MV[o + F_PRO]) { np = p > 0 ? 2 : -2; men[s]--; kings[s]++; }
       b[to] = np; h1 ^= Z1[to * 5 + np + 2]; h2 ^= Z2[to * 5 + np + 2];
+      tog(to, np, 1);
       for (let i = 0; i < nc; i++) {
         const c = MV[o + F_CAP + i], q = b[c];
-        undoCap[ply * 12 + i] = q; b[c] = 0;
+        undoCap[ply * 12 + i] = q; b[c] = 0; tog(c, q, -1);
         h1 ^= Z1[c * 5 + q + 2]; h2 ^= Z2[c * 5 + q + 2];
         if (q === 1 || q === -1) men[os]--; else kings[os]--;
       }
@@ -293,12 +321,12 @@
       const s = p > 0 ? 0 : 1, os = 1 - s;
       for (let i = 0; i < nc; i++) {
         const c = MV[o + F_CAP + i], q = undoCap[ply * 12 + i];
-        b[c] = q; h1 ^= Z1[c * 5 + q + 2]; h2 ^= Z2[c * 5 + q + 2];
+        b[c] = q; h1 ^= Z1[c * 5 + q + 2]; h2 ^= Z2[c * 5 + q + 2]; tog(c, q, 1);
         if (q === 1 || q === -1) men[os]++; else kings[os]++;
       }
-      b[to] = 0; h1 ^= Z1[to * 5 + np + 2]; h2 ^= Z2[to * 5 + np + 2];
+      b[to] = 0; h1 ^= Z1[to * 5 + np + 2]; h2 ^= Z2[to * 5 + np + 2]; tog(to, np, -1);
       if (np !== p) { men[s]++; kings[s]--; }
-      b[from] = p; h1 ^= Z1[from * 5 + p + 2]; h2 ^= Z2[from * 5 + p + 2];
+      b[from] = p; h1 ^= Z1[from * 5 + p + 2]; h2 ^= Z2[from * 5 + p + 2]; tog(from, p, 1);
       kc = undoKc[ply];
     }
 
@@ -311,6 +339,7 @@
         if (p === 1 || p === -1) men[s]++; else kings[s]++;
       }
       if (side < 0) { h1 ^= ZS1; h2 ^= ZS2; }
+      computeIncr();
     }
 
     // ---- regras de fim ----
@@ -359,9 +388,77 @@
       if (W.pk) for (let i = 0; i < 32; i++) pstKing[DARKL[i]] += W.pk[i];
     }
     buildPst();
-    function setWeights(w) { Object.assign(W, w); buildPst(); }
+    function setWeights(w) { Object.assign(W, w); buildPst(); computeIncr(); }
 
     function evaluate() {
+      let sc = 0;
+      // pedras: somas incrementais; ligadas e caminho livre por bitboards
+      const conn = W.conn, rw = W.runaway;
+      if (conn !== 0 || rw !== 0) {
+        let x = mBl, base = 0;
+        for (let half = 0; half < 2; half++) {
+          while (x !== 0) {
+            const t = x & -x; x ^= t;
+            const sq = base + 31 - Math.clz32(t);
+            if (conn !== 0 && ((BEH_B[sq * 2] & oBl) !== 0 || (BEH_B[sq * 2 + 1] & oBh) !== 0)) sc += conn;
+            if (rw !== 0 && (CONE_B[sq * 2] & oRl) === 0 && (CONE_B[sq * 2 + 1] & oRh) === 0) sc += rw * (sq >> 3);
+          }
+          x = mBh; base = 32;
+        }
+        x = mRl; base = 0;
+        for (let half = 0; half < 2; half++) {
+          while (x !== 0) {
+            const t = x & -x; x ^= t;
+            const sq = base + 31 - Math.clz32(t);
+            if (conn !== 0 && ((BEH_R[sq * 2] & oRl) !== 0 || (BEH_R[sq * 2 + 1] & oRh) !== 0)) sc -= conn;
+            if (rw !== 0 && (CONE_R[sq * 2] & oBl) === 0 && (CONE_R[sq * 2 + 1] & oBh) === 0) sc -= rw * (7 - (sq >> 3));
+          }
+          x = mRh; base = 32;
+        }
+      }
+      // damas: mobilidade e dama presa
+      if (kings[0] + kings[1] > 0) {
+        const kmob = W.kingMob, ktrap = W.kingTrap;
+        for (let c = 0; c < 2; c++) {
+          let x = c === 0 ? (oBl ^ mBl) : (oRl ^ mRl), base = 0;
+          for (let half = 0; half < 2; half++) {
+            while (x !== 0) {
+              const t = x & -x; x ^= t;
+              const sq = base + 31 - Math.clz32(t);
+              let m = 0;
+              for (let d = 0; d < 4; d++) {
+                const rb = (sq * 4 + d) * 8, len = RAYLEN[sq * 4 + d];
+                for (let k = 0; k < len; k++) { if (b[RAY[rb + k]] !== 0) break; m++; }
+              }
+              const v = kmob * m + (m === 0 ? ktrap : 0);
+              sc += c === 0 ? v : -v;
+            }
+            x = c === 0 ? (oBh ^ mBh) : (oRh ^ mRh); base = 32;
+          }
+        }
+      }
+      sc += eKs;
+      const kval = W.kingVal;
+      const tm = men[0] + men[1];
+      const ph = tm > 24 ? 24 : tm;
+      sc += (((eMo * ph + eMe * (24 - ph)) / 24) | 0)
+        + (men[0] - men[1]) * (100 + (((W.manE * (24 - ph)) / 24) | 0))
+        + (kings[0] - kings[1]) * (((kval * ph + (W.kingValE == null ? kval : W.kingValE) * (24 - ph)) / 24) | 0);
+      if (kings[0] > 0 && kings[1] === 0) sc += W.soleKing; else if (kings[1] > 0 && kings[0] === 0) sc -= W.soleKing;
+      const pb = men[0] + 3 * kings[0], pr = men[1] + 3 * kings[1];
+      const total = men[0] + men[1] + kings[0] + kings[1];
+      const diff = pb - pr;
+      if (diff !== 0) {
+        const sg = diff > 0 ? 1 : -1;
+        sc += sg * (W.trade * (24 - total) + W.kcBonus * kc);
+      } else if (men[0] === 0 && men[1] === 0) {
+        sc = (sc / W.eqKingsDiv) | 0; // só damas e pontos iguais: tende ao empate
+        if (kings[0] !== kings[1]) sc += (kings[0] > kings[1] ? 1 : -1) * W.kcBonus * kc;
+      }
+      return side > 0 ? sc : -sc;
+    }
+
+    function evaluateRef() { // versão de referência (varre o tabuleiro), usada só nos testes
       let sc = 0, mo = 0, me = 0;
       const conn = W.conn, kmob = W.kingMob, ktrap = W.kingTrap, kval = W.kingVal;
       for (let i = 0; i < 32; i++) {
@@ -453,13 +550,8 @@
         if (!USE_THREAT_EXT || depth < 0 || !sideHasCapture(-side)) return evaluate();
         depth = 1; // ameaça do adversário: estende 1 lance
       }
-      const n = genMoves(ply, true);
-      if (n === 0) return -WIN + ply;
-      const base = ply * MAXMOVES * STRIDE;
-      const isCap = MV[base + F_NC] > 0;
       if (depth < 0) depth = 0;
-
-      // TT
+      // TT (antes de gerar os lances: um corte aqui economiza a geração)
       const idx = h1 & TT_MASK;
       let ttm = 0;
       if (ttK1[idx] === h1 && ttK2[idx] === h2) {
@@ -471,6 +563,11 @@
           if (f === 3 || (f === 2 && s >= beta) || (f === 1 && s <= alpha)) return s;
         }
       }
+      const n = genMoves(ply, true);
+      if (n === 0) return -WIN + ply;
+      const base = ply * MAXMOVES * STRIDE;
+      const isCap = MV[base + F_NC] > 0;
+
 
       const ext = (n === 1 && depth > 0) ? 1 : 0;
 
@@ -489,7 +586,7 @@
         } else if (key === k1) s = (1 << 23);
         else if (key === k2) s = (1 << 23) - 1;
         else s = hist[MV[o + F_FROM] * 64 + MV[o + F_TO]] + MV[o + F_PRO] * 100000;
-        MSC[sb + i] = s;
+        MSC[sb + i] = s; ORD[sb + i] = i;
       }
 
       const oldAlpha = alpha;
@@ -498,16 +595,16 @@
         // seleção incremental
         let bi = i, bs = MSC[sb + i];
         for (let j = i + 1; j < n; j++) if (MSC[sb + j] > bs) { bs = MSC[sb + j]; bi = j; }
-        if (bi !== i) { swapMoves(base, sb, i, bi); }
-        const o = base + i * STRIDE;
+        if (bi !== i) { const t = MSC[sb + i]; MSC[sb + i] = bs; MSC[sb + bi] = t; const u = ORD[sb + i]; ORD[sb + i] = ORD[sb + bi]; ORD[sb + bi] = u; }
+        const o = base + ORD[sb + i] * STRIDE;
         makeMove(o, ply);
         const nd = depth - 1 + ext;
         let score;
         if (i === 0) score = -search(nd, -beta, -alpha, ply + 1, pvNode);
         else {
           let r = 0;
-          if (USE_LMR && !isCap && depth >= 3 && i >= 3 && MSC[sb + i] < (1 << 23) - 1 && !MV[o + F_PRO]) {
-            r = 1; if (i >= 8 && depth >= 6) r = 2;
+          if (USE_LMR && !isCap && depth >= 3 && i >= LMR_I && MSC[sb + i] < (1 << 23) - 1 && !MV[o + F_PRO]) {
+            r = 1; if (i >= LMR2_I && depth >= LMR2_D) r = 2;
           }
           score = -search(nd - r, -alpha - 1, -alpha, ply + 1, false);
           if (r && score > alpha && !stopFlag) score = -search(nd, -alpha - 1, -alpha, ply + 1, false);
@@ -545,6 +642,53 @@
     }
 
     function sideHasCapture(sd) {
+      let ml, mh, el, eh, kl, kh;
+      if (sd > 0) { ml = mBl; mh = mBh; el = oRl; eh = oRh; kl = oBl ^ mBl; kh = oBh ^ mBh; }
+      else { ml = mRl; mh = mRh; el = oBl; eh = oBh; kl = oRl ^ mRl; kh = oRh ^ mRh; }
+      const fl = ~(oBl | oRl), fh = ~(oBh | oRh); // casas vazias
+      if (ml | mh) {
+        // NE: +9 inimigo, +18 vazia (coluna <= 5)
+        if ((ml & C5L & ((el >>> 9) | (eh << 23)) & ((fl >>> 18) | (fh << 14))) | (mh & C5H & (eh >>> 9) & (fh >>> 18))) return true;
+        // NW: +7, +14 (coluna >= 2)
+        if ((ml & C2L & ((el >>> 7) | (eh << 25)) & ((fl >>> 14) | (fh << 18))) | (mh & C2H & (eh >>> 7) & (fh >>> 14))) return true;
+        // SE: -7, -14 (coluna <= 5)
+        if ((ml & C5L & (el << 7) & (fl << 14)) | (mh & C5H & ((eh << 7) | (el >>> 25)) & ((fh << 14) | (fl >>> 18)))) return true;
+        // SW: -9, -18 (coluna >= 2)
+        if ((ml & C2L & (el << 9) & (fl << 18)) | (mh & C2H & ((eh << 9) | (el >>> 23)) & ((fh << 18) | (fl >>> 14)))) return true;
+      }
+      if (kl | kh) {
+        const sg = gSide; gSide = sd;
+        let x = kl, base = 0, found = false;
+        for (let half = 0; half < 2 && !found; half++) {
+          while (x !== 0) { const t = x & -x; x ^= t; if (kingCanCap(base + 31 - Math.clz32(t))) { found = true; break; } }
+          x = kh; base = 32;
+        }
+        gSide = sg;
+        return found;
+      }
+      return false;
+    }
+    function sideHasQuiet() {
+      const fl = ~(oBl | oRl), fh = ~(oBh | oRh);
+      let ml, mh, kl, kh;
+      if (side > 0) {
+        ml = mBl; mh = mBh; kl = oBl ^ mBl; kh = oBh ^ mBh;
+        if ((ml & C6L & ((fl >>> 9) | (fh << 23))) | (mh & C6H & (fh >>> 9))) return true;
+        if ((ml & C1L & ((fl >>> 7) | (fh << 25))) | (mh & C1H & (fh >>> 7))) return true;
+      } else {
+        ml = mRl; mh = mRh; kl = oRl ^ mRl; kh = oRh ^ mRh;
+        if ((ml & C6L & (fl << 7)) | (mh & C6H & ((fh << 7) | (fl >>> 25)))) return true;   // SE: -7
+        if ((ml & C1L & (fl << 9)) | (mh & C1H & ((fh << 9) | (fl >>> 23)))) return true;   // SW: -9
+      }
+      if (kl | kh) {
+        if ((kl & C6L & ((fl >>> 9) | (fh << 23))) | (kh & C6H & (fh >>> 9))) return true;
+        if ((kl & C1L & ((fl >>> 7) | (fh << 25))) | (kh & C1H & (fh >>> 7))) return true;
+        if ((kl & C6L & (fl << 7)) | (kh & C6H & ((fh << 7) | (fl >>> 25)))) return true;
+        if ((kl & C1L & (fl << 9)) | (kh & C1H & ((fh << 9) | (fl >>> 23)))) return true;
+      }
+      return false;
+    }
+    function sideHasCaptureRef(sd) {
       const sg = gSide; gSide = sd;
       let found = false;
       for (let i = 0; i < 32 && !found; i++) {
@@ -560,7 +704,7 @@
       gSide = sg;
       return found;
     }
-    function sideHasQuiet() {
+    function sideHasQuietRef() {
       const d0 = side > 0 ? 0 : 2;
       for (let i = 0; i < 32; i++) {
         const sq = DARK[i], p = b[sq];
@@ -770,7 +914,8 @@
     function clearTT() { ttK1.fill(0); ttK2.fill(0); ttMove.fill(0); ttDepth.fill(0); ttFlag.fill(0); hist.fill(0); }
 
     return {
-      setPosition, legalMoves, playMove, perft, think, startSearch, stepSearch, info, status, evaluate, clearTT,
+      setPosition, legalMoves, playMove, perft, think, startSearch, stepSearch, info, status, evaluate, evaluateRef, clearTT,
+      _chk() { return [sideHasCapture(side) === sideHasCaptureRef(side), sideHasCapture(-side) === sideHasCaptureRef(-side), sideHasQuiet() === sideHasQuietRef()]; },
       get side() { return side; }, get kc() { return kc; }, get hash() { return [h1, h2]; }, get board() { return b; },
       get gamePly() { return gamePly; }, get historyHashes() { const a = []; for (let i = 0; i < hp; i++) a.push([histH1[i], histH2[i]]); return a; },
       setOnIter(f) { R.onIter = f; },

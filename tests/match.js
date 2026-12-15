@@ -37,8 +37,8 @@ function playGame(eA, eB, cfgA, cfgB, opening, aIsBlack, ms) {
 
 if (!isMainThread) {
   const { cfgA, cfgB, ms, ttBits } = workerData;
-  const eA = D.createEngine({ ttBits, weights: cfgA.weights, lmr: cfgA.lmr, threatExt: cfgA.threatExt });
-  const eB = D.createEngine({ ttBits, weights: cfgB.weights, lmr: cfgB.lmr, threatExt: cfgB.threatExt });
+  const eA = D.createEngine({ ttBits, weights: cfgA.weights, lmr: cfgA.lmr, threatExt: cfgA.threatExt, lmrI: cfgA.lmrI, lmr2I: cfgA.lmr2I, lmr2D: cfgA.lmr2D });
+  const eB = D.createEngine({ ttBits, weights: cfgB.weights, lmr: cfgB.lmr, threatExt: cfgB.threatExt, lmrI: cfgB.lmrI, lmr2I: cfgB.lmr2I, lmr2D: cfgB.lmr2D });
   parentPort.on('message', t => {
     if (t === 'end') process.exit(0);
     eA.clearTT(); eB.clearTT();
