@@ -46,6 +46,10 @@ button.primary{background:var(--accent);color:#fff;border-color:transparent}
 #changed.on{opacity:1}
 .bar{display:flex;gap:6px;margin-top:6px}
 .bar button{flex:1}
+#logBox{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:21;padding:16px}
+#logBox.on{display:flex}
+#logBox .card{max-width:520px;text-align:left}
+#logTxt{width:100%;height:55vh;font:12px/1.35 ui-monospace,monospace;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px;box-sizing:border-box}
 #overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
 #overlay.on{display:flex}
 .card{background:var(--panel);color:var(--fg);border-radius:14px;padding:16px;max-width:340px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.35);text-align:center}
@@ -100,7 +104,17 @@ body.fs #board{border-radius:0}
     <button id="btnUndo">↶ Desfazer jogada</button>
     <button id="btnNew">Nova partida</button>
   </div>
+  <div class="bar">
+    <button id="btnLog">Copiar partida</button>
+    <button id="btnLogs">Partidas salvas</button>
+  </div>
 </div>
+<div id="logBox"><div class="card">
+  <h2 id="logTitle">Partida</h2>
+  <div class="muted" id="logHint" style="font-size:13px;margin-bottom:6px"></div>
+  <textarea id="logTxt" readonly></textarea>
+  <div class="row" style="display:flex;gap:6px;margin-top:8px"><button id="logCopy" class="primary">Copiar</button><button id="logClose">Fechar</button></div>
+</div></div>
 <div id="overlay"><div class="card">
   <h2>Quem começa?</h2>
   <div class="muted" style="font-size:13px">Você joga com as duas cores. O motor só sugere o lance das pretas.</div>
@@ -342,6 +356,7 @@ function rememberLatest() {
 }
 function doMove(m) {
   if (rules.side === 1 && st.thinking) rememberLatest(); // jogou antes do fim: guarda o que já foi calculado
+  noteMove(m);
   game.play(m);
   st.sel = null; st.prefix = [];
   onPosition();
@@ -357,7 +372,7 @@ function onPosition() {
   st.turnStart = performance.now(); st.clockZero = false;
   updatePanel();
   startThinking();
-  if (st.over) startLearning();
+  if (st.over) { startLearning(); saveGame(); }
   render();
 }
 
@@ -486,10 +501,64 @@ function tick() {
   requestAnimationFrame(tick);
 }
 
+// ---------- registro das partidas (para revisar os erros depois) ----------
+// Em cada lance das pretas guarda a sugestão do motor, a nota, a profundidade e o tempo usado.
+const LOG_KEY = 'dama.partidas.v1', LOG_MAX = 30;
+st.notes = []; st.gameId = Date.now();
+function noteMove(m) {
+  const n = { m: D.moveStr(m), c: rules.side === 1 ? 'P' : 'V', t: Math.round((performance.now() - st.turnStart) / 100) / 10 };
+  const i = st.latest;
+  if (rules.side === 1 && i && i.best) { n.s = D.moveStr(i.best); n.sc = i.score; n.d = i.depth; }
+  st.notes[game.moves.length] = n;
+}
+function loadGames() { try { return JSON.parse(localStorage.getItem(LOG_KEY) || '[]') || []; } catch (e) { return []; } }
+function gameRecord() {
+  const o = st.over;
+  return { id: st.gameId, first: game.startSide, start: Array.from(game.startBoard), notes: st.notes.slice(0, game.moves.length),
+    result: o ? { w: o.winner, r: o.reason, tie: o.tie || '', pts: o.pts } : null };
+}
+function saveGame() {
+  if (!game.moves.length) return;
+  const all = loadGames().filter(g => g.id !== st.gameId); all.push(gameRecord());
+  while (all.length > LOG_MAX) all.shift();
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(all)); } catch (e) {}
+}
+function gameText(g) {
+  const dt = new Date(g.id), p2 = x => String(x).padStart(2, '0');
+  const L = [`Dama — partida de ${p2(dt.getDate())}/${p2(dt.getMonth() + 1)}/${dt.getFullYear()} ${p2(dt.getHours())}:${p2(dt.getMinutes())}, começam as ${g.first === 1 ? 'pretas' : 'vermelhas'}`];
+  const ini = D.initialBoard(); let same = true; for (let q = 0; q < 64; q++) if (ini[q] !== g.start[q]) same = false;
+  if (!same) { const w = []; for (let q = 0; q < 64; q++) if (g.start[q]) w.push(D.sqName(q) + ':' + g.start[q]); L.push('início: ' + w.join(' ')); }
+  g.notes.forEach((n, k) => {
+    if (!n) return;
+    let x = `${k + 1}. ${n.c === 'P' ? 'Pretas' : 'Vermelhas'} ${n.m} (${n.t}s)`;
+    if (n.s) x += n.s === n.m ? ` = sugestão, nota ${fmtScore(n.sc)}, prof ${n.d}` : ` ≠ sugestão ${n.s}, nota ${fmtScore(n.sc)}, prof ${n.d}`;
+    L.push(x);
+  });
+  const r = g.result;
+  L.push(r ? `Resultado: ${r.w === 1 ? 'pretas vencem' : r.w === -1 ? 'vermelhas vencem' : 'empate'} (${r.r}${r.tie && r.w ? ', ' + r.tie : ''}) · ${r.pts[0]} × ${r.pts[1]}` : 'Partida em andamento');
+  return L.join('\n');
+}
+function showLog(title, text) {
+  $('logTitle').textContent = title; $('logTxt').value = text;
+  $('logHint').textContent = 'Copie e cole na conversa com o Claude para ele analisar onde o motor errou.';
+  $('logBox').classList.add('on');
+}
+$('btnLog').onclick = () => { if (!game.moves.length) { $('msg').textContent = 'Ainda não há lances nesta partida.'; return; } showLog('Partida atual', gameText(gameRecord())); };
+$('btnLogs').onclick = () => {
+  const all = loadGames();
+  showLog(`Partidas salvas (${all.length})`, all.length ? all.slice().reverse().map(gameText).join('\n\n') : 'Nenhuma partida terminada ainda.');
+};
+$('logCopy').onclick = () => {
+  const t = $('logTxt'), done = ok => { $('logHint').textContent = ok ? 'Copiado ✓ — agora é só colar na conversa.' : 'Selecione o texto e copie manualmente.'; };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t.value).then(() => done(true), () => { t.select(); try { done(document.execCommand('copy')); } catch (e) { done(false); } }); return; } } catch (e) {}
+  t.focus(); t.select(); try { done(document.execCommand('copy')); } catch (e) { done(false); }
+};
+$('logClose').onclick = () => $('logBox').classList.remove('on');
+
 // ---------- botões ----------
 function undo() {
   if (!game.moves.length) return;
-  game.undo(); st.sel = null; st.prefix = [];
+  game.undo(); st.notes.length = game.moves.length; st.sel = null; st.prefix = [];
   onPosition();
 }
 $('btnUndo').onclick = undo; $('btnUndoFs').onclick = undo;
@@ -498,6 +567,7 @@ function start(side) {
   prefs.first = side; savePrefs();
   $('overlay').classList.remove('on');
   game.reset(side); st.started = true; st.sel = null; st.prefix = [];
+  st.notes = []; st.gameId = Date.now();
   $('eng').textContent = '—';
   onPosition();
 }
@@ -532,10 +602,10 @@ render(); updatePanel();
 $('overlay').classList.add('on');
 requestAnimationFrame(tick);
 function loadPosition(board, side) { // usado nos testes automáticos
-  game.startBoard = Int8Array.from(board); game.startSide = side; game.moves = [];
+  game.startBoard = Int8Array.from(board); game.startSide = side; game.moves = []; st.notes = []; st.gameId = Date.now();
   st.started = true; st.sel = null; st.prefix = []; $('overlay').classList.remove('on'); onPosition();
 }
-window.__dama = { st, game, rules, loadPosition, mem, refresh: () => onPosition(), get backend() { return backend; }, get mode() { return workerMode; } };
+window.__dama = { st, game, rules, loadPosition, mem, gameText, gameRecord, loadGames, refresh: () => onPosition(), get backend() { return backend; }, get mode() { return workerMode; } };
 })();
 </script>
 </body>
