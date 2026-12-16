@@ -1,0 +1,1 @@
+A x B: +59 =45 -46  54.3%  Elo 30  {"só damas/pontos":94,"só damas/avanço":20,"repetição/avanço":25,"sem peças/":11}

@@ -19,7 +19,7 @@ Ambiente de teste: Xeon 2,1 GHz, 4 vCPU, Node 22, Chromium (Playwright). **Nada 
 | Captura obrigatória | ✅ |
 | Sem lance = derrota mesmo com mais força | ✅ |
 | 5 pontos (2 pedras + 1 dama) perde para 6 (2 damas), nas duas cores | ✅ |
-| Pontos iguais: mais damas vence; tudo igual: empate | ✅ |
+| Pontos iguais: mais damas vence; pontos e damas iguais: vence a pedra mais avançada (se igual, a segunda mais avançada, e assim por diante); tudo igual: empate | ✅ |
 | Repetição tripla e 20 lances só de dama encerram por pontos | ✅ |
 | 300 partidas aleatórias: 80 102 lances validados, desfazer/refazer, hash incremental | 0 erros ✅ |
 
@@ -133,3 +133,15 @@ NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
   - Pesos Texel w5 (dados mais profundos): +3 Elo, IC −32…+39.
   - LMR agressivo: +13, IC −17…+43.
 - **Limite:** 3 damas contra 1 já é derrota por pontos. O erro decisivo aconteceu antes, e a memória só corrige linhas que já apareceram.
+
+## 9. Regra da pedra mais avançada — MEDIDO
+- **Regra:** o fim por pontos acontece por 20 lances só de dama, repetição tripla ou limite de 200 lances. Nesse fim, com pontos e damas iguais, vence quem tem a pedra mais avançada. Se as mais avançadas empatam, compara a segunda, e assim por diante.
+  - Exemplo pedido: 1 dama + 1 pedra de cada lado, as damas indo e vindo, as pedras travadas.
+- **Testes:** 7 casos novos em `tests/rules.js` (30/30). Um deles verifica que o motor, perdendo pelo avanço, joga a pedra para zerar o contador.
+  - `tests/ui_adv.js`: o app mostra "Pretas vencem — por pontos (repetição tripla), pedra mais avançada".
+- **Motor adaptado:**
+  - A busca já conhece a regra como resultado final.
+  - A avaliação ganhou um termo que soma o avanço das pedras conforme o contador de 20 lances cresce.
+  - Medido em finais dama+pedra × dama+pedra, posições aleatórias, cores trocadas, 100 ms/lance (`tests/adv_endgame.js`), com o termo contra sem: **+232 =191 −177 em 600 partidas, 54,6%, ≈ +32 Elo (IC +10…+55)**. Mantido.
+  - Variante mais forte (termo ativo também antes do contador): +102 =98 −100 contra o termo normal, sem ganho, rejeitada.
+- **Memória do app:** a memória aprendida antes da regra (v1) é descartada, porque podia ter notas erradas nesses finais. A memória de fábrica continua.

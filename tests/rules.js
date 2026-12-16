@@ -93,6 +93,25 @@ pos({ a1: 2, h8: -2, c1: 1 }, 1, 19);
 e.playMove({ from: S('c1'), to: S('d2'), path: [S('d2')], promo: 0 });
 ok(e.kc === 0 && !e.status().over, 'lance de pedra zera o contador');
 
+console.log('8b. Pontos e damas iguais: vence a pedra mais avançada');
+pos({ h8: 2, a7: 1, a1: -2, g3: -1 }, 1, 20);
+ok(e.status().winner === 1, 'pedra preta mais avançada (a7) vence: ' + JSON.stringify(e.status()));
+pos({ h8: 2, c5: 1, a1: -2, h2: -1 }, -1, 20);
+ok(e.status().winner === -1, 'pedra vermelha mais avançada (h2) vence: ' + JSON.stringify(e.status()));
+pos({ h8: 2, c3: 1, a1: -2, f6: -1 }, 1, 20);
+ok(e.status().winner === 0, 'avanço igual (c3 e f6): empate');
+pos({ h8: 2, a7: 1, c3: 1, a1: -2, h2: -1, f6: -1 }, 1, 20);
+ok(e.status().winner === 0, 'avanço igual nas duas pedras de cada lado (a7/h2, c3/f6): empate');
+pos({ h8: 2, a7: 1, e5: 1, a1: -2, h2: -1, f6: -1 }, 1, 20);
+ok(e.status().winner === 1, 'mais avançadas iguais (a7/h2): segunda preta e5 à frente de f6 → pretas');
+// vermelhas a jogar com contador 19: qualquer lance de dama encerra e perde (pedra preta a7 mais avançada); só h4-g3 salva
+pos({ a7: 1, g1: 2, b8: -2, h4: -1 }, -1, 19);
+e.think({ timeMs: 500 });
+ok(D.moveStr(e.info().best) === 'h4-g3', 'motor evita o fim por pontos perdido e joga a pedra: ' + D.moveStr(e.info().best));
+pos({ a7: 1, g1: 2, b8: -2, h4: -1 }, -1, 19);
+e.playMove(e.legalMoves().find(m => D.moveStr(m) === 'b8-c7'));
+ok(e.status().over && e.status().winner === 1, '20º lance de dama: pretas vencem pela pedra mais avançada');
+
 console.log('9. Fazer/desfazer repetidos e consistência (aleatório)');
 let seed = 12345; const rnd = n => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed % n; };
 let bad = 0, games = 0, movesChecked = 0;

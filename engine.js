@@ -112,6 +112,7 @@
     const lK1 = new Int32Array(L_SIZE), lK2 = new Int32Array(L_SIZE), lSc = new Int16Array(L_SIZE), lDp = new Int8Array(L_SIZE), lMv = new Int32Array(L_SIZE);
     let lCount = 0;
     const USE_LEARN = opts.learn !== false;
+    const ADV_EVAL = opts.advEval !== false, ADV_BASE = opts.advBase || 0; // avaliação conhece o desempate pela pedra mais avançada
     function learnAdd(k1, k2, sc, dp, mv) {
       if (dp <= 0) return false;
       let free = -1, worst = -1, wd = 999;
@@ -356,6 +357,17 @@
       if (ps < po) return -WIN + ply;
       if (kings[s] > kings[o]) return WIN - ply;
       if (kings[s] < kings[o]) return -WIN + ply;
+      const a = advCompare(); // pontos e damas iguais: vence a pedra mais avançada
+      if (a !== 0) return (a > 0) === (s === 0) ? WIN - ply : -WIN + ply;
+      return 0;
+    }
+    // compara o avanço das pedras: a mais avançada de cada lado; se igual, a segunda; e assim por diante.
+    // >0 pretas mais avançadas, <0 vermelhas, 0 igual
+    const advB = new Int32Array(8), advR = new Int32Array(8);
+    function advCompare() {
+      advB.fill(0); advR.fill(0);
+      for (let q = 0; q < 64; q++) { const p = b[q]; if (p === 1) advB[q >> 3]++; else if (p === -1) advR[7 - (q >> 3)]++; }
+      for (let r = 7; r >= 0; r--) if (advB[r] !== advR[r]) return advB[r] > advR[r] ? 1 : -1;
       return 0;
     }
 
@@ -454,6 +466,8 @@
       } else if (men[0] === 0 && men[1] === 0) {
         sc = (sc / W.eqKingsDiv) | 0; // só damas e pontos iguais: tende ao empate
         if (kings[0] !== kings[1]) sc += (kings[0] > kings[1] ? 1 : -1) * W.kcBonus * kc;
+      } else if (ADV_EVAL && kings[0] === kings[1] && (kc > 0 || ADV_BASE > 0)) {
+        sc += advCompare() * W.kcBonus * (kc + ADV_BASE); // pontos e damas iguais: o fim por pontos premia a pedra mais avançada
       }
       return side > 0 ? sc : -sc;
     }
@@ -507,6 +521,8 @@
       } else if (men[0] === 0 && men[1] === 0) {
         sc = (sc / W.eqKingsDiv) | 0; // só damas e pontos iguais: tende ao empate
         if (kings[0] !== kings[1]) sc += (kings[0] > kings[1] ? 1 : -1) * W.kcBonus * kc;
+      } else if (ADV_EVAL && kings[0] === kings[1] && (kc > 0 || ADV_BASE > 0)) {
+        sc += advCompare() * W.kcBonus * (kc + ADV_BASE); // pontos e damas iguais: o fim por pontos premia a pedra mais avançada
       }
       return side > 0 ? sc : -sc;
     }
@@ -904,9 +920,11 @@
         const r = pointsResult(0);
         return r > 0 ? side : (r < 0 ? -side : 0);
       };
-      if (kc >= KING_RULE) return { over: true, winner: byPoints(), reason: 'só damas', pts };
-      if (repCount() >= 2) return { over: true, winner: byPoints(), reason: 'repetição', pts };
-      if (gamePly >= MAX_GAME_PLIES) return { over: true, winner: byPoints(), reason: 'limite de lances', pts };
+      // como o fim por pontos foi decidido: 'pontos', 'damas' (mais damas) ou 'avanço' (pedra mais avançada)
+      const tie = pts[0] !== pts[1] ? 'pontos' : kings[0] !== kings[1] ? 'damas' : 'avanço';
+      if (kc >= KING_RULE) return { over: true, winner: byPoints(), reason: 'só damas', tie, pts };
+      if (repCount() >= 2) return { over: true, winner: byPoints(), reason: 'repetição', tie, pts };
+      if (gamePly >= MAX_GAME_PLIES) return { over: true, winner: byPoints(), reason: 'limite de lances', tie, pts };
       const n = genMoves(0, true);
       if (n === 0) return { over: true, winner: -side, reason: (men[s] + kings[s] === 0) ? 'sem peças' : 'sem lance', pts };
       return { over: false, pts, kc };

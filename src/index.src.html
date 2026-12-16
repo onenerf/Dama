@@ -171,8 +171,10 @@ function fallbackBackend(onMsg) {
 
 // ---------- memória de aprendizado (fica no aparelho, entre partidas) ----------
 // Cada entrada: [chave1, chave2, nota, profundidade, lance]. O motor consulta essa memória em toda a busca.
-const MEM_KEY = 'dama.memoria.v1', MEM_MAX = 40000, LEARN_MS = 1500;
+// v2: regra da pedra mais avançada mudou notas de finais; a memória v1 é descartada
+const MEM_KEY = 'dama.memoria.v2', MEM_MAX = 40000, LEARN_MS = 1500;
 const mem = new Map();
+try { localStorage.removeItem('dama.memoria.v1'); } catch (e) {}
 (() => { try { const a = JSON.parse(localStorage.getItem(MEM_KEY) || '[]'); for (let i = 0; i + 4 < a.length; i += 5) mem.set(a[i] + ',' + a[i + 1], a.slice(i, i + 5)); } catch (e) {} })();
 // memória de fábrica: aberturas analisadas a fundo no computador (não substitui entradas mais profundas)
 const MEM_SEED = /*__SEED__*/[];
@@ -451,7 +453,8 @@ function updatePanel() {
   if (st.over) {
     const w = st.over.winner === 1 ? 'Pretas vencem' : st.over.winner === -1 ? 'Vermelhas vencem' : 'Empate';
     const why = { 'sem lance': 'sem lance legal', 'sem peças': 'sem peças', 'só damas': 'por pontos (20 lances só de dama)', 'repetição': 'por pontos (repetição tripla)', 'limite de lances': 'por pontos (limite de 200 lances)' }[st.over.reason] || st.over.reason;
-    end.textContent = `${w} — ${why} · ${pb} × ${pr}`; end.classList.add('on');
+    const tb = st.over.winner && st.over.tie === 'damas' ? ', mais damas' : st.over.winner && st.over.tie === 'avanço' ? ', pedra mais avançada' : '';
+    end.textContent = `${w} — ${why}${tb} · ${pb} × ${pr}`; end.classList.add('on');
     msg.textContent = 'Fim de partida.';
     return;
   }

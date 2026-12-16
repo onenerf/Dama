@@ -1,0 +1,1 @@
+A x B: +51 =46 -53  49.3%  Elo -5  {"repetição/avanço":29,"só damas/pontos":97,"só damas/avanço":17,"sem lance/":2,"sem peças/":5}
