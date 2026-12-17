@@ -7,3 +7,7 @@ App de dama para celular (damas voadoras, captura obrigatória, fim por pontos).
 - Motor: `engine.js` · Testes: `tests/` · Relatório: `RELATORIO.md`
 
 Gerar: `node build.js`
+
+## Dominó
+
+App de dominó com sugestão da melhor jogada por voz: pasta `domino/` (instalável em `docs/domino/`). Veja `domino/README.md`.
