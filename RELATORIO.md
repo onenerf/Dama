@@ -1,6 +1,8 @@
 # Relatório — Dama 8x8 com motor forte
 
-Entrega: `index.html` (app único, motor embutido, sem dependências). Código: `engine.js` (motor puro, Node e navegador), `src/` (interface e worker), `build.js` (gera o `index.html`), `tests/`. Logs de todas as partidas de teste (lance a lance): `logs/*.jsonl`.
+> **Motor atual: seção 11.** As seções 2, 3 e 7 descrevem o motor antigo em JavaScript, que hoje só cuida das regras no app e serve de plano B.
+
+Entrega: `index.html` (app único, motor embutido, sem dependências). Código: `motor/` (motor atual em C → WebAssembly, rede neural e treinador), `engine.js` (regras e motor antigo, Node e navegador), `src/` (interface e worker), `build.js` (gera o `index.html`), `tests/`. Logs de todas as partidas de teste (lance a lance): `logs/*.jsonl`.
 
 Ambiente de teste: Xeon 2,1 GHz, 4 vCPU, Node 22, Chromium (Playwright). **Nada foi medido no Galaxy S25**: os números do celular abaixo são estimativas.
 
@@ -156,10 +158,53 @@ NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
   - Regras: 34/34.
 - **Por que a partida de 23/12 foi perdida:** o motor ainda usava a regra antiga.
   - No lance 48 ele sugeriu comer 1 peça (e5xg7), com vitória calculada. Pela maioria, o certo era comer 2 (a3xc5xe3), e aí as vermelhas comem 3.
-  - Reanalisando com a regra nova (`tests/review.js`, 5 s por posição), as pretas já estavam piorando nos lances 40–46. Os planos do motor contavam com escolhas de captura que a maioria não permite.
+  - Reanalisando com a regra nova e o motor novo (`tests/review.js`, 1,2 s por posição), as pretas estavam ganhando no lance 40 (+3,04). O lance 40 (e3-f4) caiu para +1,79 e o **lance 42 (f2-g3) foi o erro decisivo: de +1,96 para −2,60**. Os planos do motor antigo contavam com escolhas de captura que a maioria não permite.
+  - Correção: a primeira versão desta análise mostrava "jogado +0.00" em vários lances. Era defeito da ferramenta (com lance único o motor não calcula nota), já corrigido.
 - **Memórias:** a memória aprendida no aparelho é descartada (v3). A memória de fábrica foi recalculada com a regra nova.
 - **Reajuste dos pesos para a maioria — MEDIDO, rejeitado:**
   - Dados: 7200 partidas de auto-jogo com a regra nova, 30 mil nós por lance, 346 mil posições calmas (`data/spM.txt`).
   - wM (Texel completo, tabelas + parâmetros, a partir de w3): validação 0,0709 → 0,0677. Contra os pesos atuais: +127 =31 −142 em 300 partidas, **−17 Elo** (IC −51…+16). Rejeitado.
   - wMs (só parâmetros gerais, tabelas atuais): +128 =26 −146, **−21 Elo** (IC −53…+11). Rejeitado.
   - Conclusão: os pesos w3 continuam os melhores medidos também com a maioria. Melhor ajuste estatístico não virou jogo melhor.
+
+## 11. Motor novo: C/WebAssembly + rede neural — MEDIDO
+**Resultado contra o motor antigo (o do app até 23/12), cores trocadas, mesmo tempo, 1 núcleo cada (`tests/match_wasm.js`):**
+
+| Tempo por lance | Partidas | Vitórias / empates / derrotas | Elo (IC 95%) |
+|---|---|---|---|
+| 50 ms | 300 | 259 / 9 / 32 | **+343** (+295…+405) |
+| 300 ms | 60 | 53 / 0 / 7 | **+352** (+249…+548) |
+
+Lances de todas as partidas: `logs/novo_vs_antigo_50ms.jsonl` e `logs/novo_vs_antigo_300ms.jsonl`.
+
+**O que mudou:**
+- **Motor reescrito em C** (`motor/dama.c`), compilado para WebAssembly. No Node, 5,1 contra 1,1 milhão de posições por segundo com a mesma avaliação. Só isso deu +200 Elo (100 partidas, IC +136…+280). Com a rede, ~1,7 milhão por segundo por núcleo.
+- **Rede neural** no lugar da avaliação manual: 144 entradas → 128 neurônios por lado → 8 → 1, com 8 grupos por número de peças (`motor/rede.bin`). Treinada por `motor/train.c` em ~6 milhões de posições de auto-jogo com as regras atuais, em 4 gerações (cada uma jogada pela rede anterior).
+- **Busca:** cortes por avaliação estática e por futilidade, extensão singular, janela de aspiração, histórico de resposta, contador de 20 lances na chave da tabela.
+- **Vários núcleos com memória compartilhada** no app instalado (GitHub Pages): até 5 núcleos na mesma tabela. O service worker acrescenta os cabeçalhos necessários. Sem isso (por exemplo, na página do Claude), usa 3 workers com a raiz dividida.
+
+**Ganho de cada etapa** (mesmo nº de nós, partidas pareadas; os valores não se somam exatamente):
+
+| Mudança | Partidas | Elo (IC 95%) | Decisão |
+|---|---|---|---|
+| Rede da geração 1 vs avaliação manual | 200 | +191 (+146…+243) | mantida |
+| Geração 2 vs 1 | 500 | +73 (+46…+102) | mantida |
+| Geração 3 vs 2 (peso 0,8 para a nota da busca) | 500 | +58 (+33…+84) | mantida |
+| Rede 128 vs 64 neurônios por lado | 500 | +74 (+47…+102) | mantida |
+| Rede 256 vs 128 | 500 | +13 (−13…+39) | rejeitada (custa o dobro) |
+| Geração 4 vs 3 | 600 | +14 (−10…+38) | mantida (mais dados, mesmo custo) |
+| Cortes por avaliação estática | 500 | +64 (+37…+92) | mantidos |
+| Futilidade | 500 | +85 (+58…+113) | mantida |
+| Extensão singular | 500 | +47 (+22…+72) | mantida |
+| Janela de aspiração | 500 | +30 (+6…+55) | mantida |
+| ProbCut, ameaça na folha, IIR, corte por nº de lances, LMR mais forte | 500 cada | sem ganho claro | desligados |
+| Memória compartilhada (3) vs raiz dividida (3), 100 ms | 40 | +80 (amostra pequena) | mantida |
+
+**Conferências:** perft igual ao do motor JS e ao gerador independente; 6731 posições ao acaso com lances, perft 3, chave, avaliação antiga e regra de pontos idênticos (`motor/check.js`).
+
+**Memória de aprendizado com o motor novo** (`tests/learn_test.js`, mesmas 40 aberturas, 3 ciclos): 52,5% → 61,3% → 70,6%. A memória do aparelho recomeça (v4), porque as notas do motor antigo eram piores e em outra escala. A memória de fábrica foi refeita com o motor novo.
+
+**Limites:**
+- Nada foi medido no Galaxy S25. A velocidade no celular é estimativa.
+- Não há Elo absoluto: não existe outro motor com exatamente estas regras para comparar.
+- O jogo não está resolvido: o motor novo ainda perde partidas (32 de 300 contra o antigo).

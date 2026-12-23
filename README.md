@@ -4,6 +4,6 @@ App de dama para celular (damas voadoras, captura obrigatória pela lei da maior
 
 - App instalável (PWA, funciona offline): pasta `docs/` (GitHub Pages)
 - Arquivo único: `index.html`
-- Motor: `engine.js` · Testes: `tests/` · Relatório: `RELATORIO.md`
+- Motor: `motor/` (C → WebAssembly + rede neural) · Regras e motor de reserva: `engine.js` · Testes: `tests/` · Relatório: `RELATORIO.md`
 
-Gerar: `node build.js`
+Gerar: `motor/build.sh` (compila o motor, precisa de clang e lld) e `node build.js`

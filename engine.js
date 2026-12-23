@@ -1,4 +1,4 @@
-/* Motor de Dama 8x8 (damas voadoras, pedra captura para trás, sem lei da maioria).
+/* Motor de Dama 8x8 (damas voadoras, pedra captura para trás, lei da maioria). Regras do app e motor de reserva.
  * Funciona em Node e no navegador / Web Worker. Sem dependências.
  * Casa = linha*8 + coluna, linha 0 na base (pretas). Casas jogáveis: (linha+coluna) par.
  * Peças: 1 pedra preta, 2 dama preta, -1 pedra vermelha, -2 dama vermelha.
