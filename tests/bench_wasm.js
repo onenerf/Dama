@@ -1,0 +1,5 @@
+// Velocidade e profundidade do motor em WebAssembly (1 núcleo) em 6 posições. uso: node tests/bench_wasm.js [ms]
+const D = require('../engine.js'), W = require('../src/wasm.js'), fs = require('fs'), path = require('path'), rd = f => new Uint8Array(fs.readFileSync(path.join(__dirname, '../motor', f)));
+const ms = +(process.argv[2] || 1500), e = W.createWasmEngine(D, rd('dama.wasm'), rd('rede.bin'), { ttBits: 18 }), H = D.createEngine({ ttBits: 6 }), ops = require('./openings.json');
+let d = 0, n = 0, c = 0; for (let i = 0; c < 6 && i < 13; i++) { const g = D.createGame(H); for (const m of ops[i * 31]) g.play(m); const s = g.snapshot(); e.clearTT(); e.setPosition(s.board, s.side, s.kc, s.hist, s.ply); if (s.board && e.legalMoves().length < 2) continue; const r = e.think({ timeMs: ms }); c++; if (process.argv[3]) console.log(i, r.nMoves, r.depth, r.score, r.nodes, r.nps); d += r.depth; n += r.nps; }
+console.log(`wasm: prof média ${(d / c).toFixed(1)}, ${(n / c / 1e6).toFixed(2)} Mnós/s`);

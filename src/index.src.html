@@ -134,8 +134,8 @@ const D = window.Dama;
 const $ = id => document.getElementById(id);
 const SVGNS = 'http://www.w3.org/2000/svg';
 const TURN_MS_B = 12000, TURN_MS_R = 15000; // pretas 12 s, vermelhas 15 s
-// seta aparece logo após o lance das vermelhas: assim que a busca chega à profundidade 10 (ou 0,4 s)
-const ARROW_MIN_DEPTH = 10, ARROW_MAX_WAIT_MS = 400;
+// seta aparece logo após o lance das vermelhas: assim que a busca chega à profundidade 14 (ou 0,4 s)
+const ARROW_MIN_DEPTH = 14, ARROW_MAX_WAIT_MS = 400;
 
 // ---------- preferências ----------
 const prefs = (() => { try { return JSON.parse(localStorage.getItem('dama.prefs') || '{}') || {}; } catch (e) { return {}; } })();
@@ -144,31 +144,39 @@ if (prefs.dark === undefined) { const t = document.documentElement.getAttribute(
 document.documentElement.classList.toggle('dark', !!prefs.dark);
 
 // ---------- motor: N Web Workers de Blob (raiz dividida, TT separadas); plano B na thread principal ----------
-// 3 workers com raiz dividida venceram 1 worker por +55 Elo em 300 partidas (teste em Node).
 let backend = null, workerMode = 'worker';
 function makeBackend(onMsg) {
   const hc = navigator.hardwareConcurrency || 2;
-  const want = Math.max(1, Math.min(3, hc - 1));
+  // com memória compartilhada (app instalado / GitHub Pages) todos os núcleos pensam na mesma tabela; sem ela, cada worker fica com parte dos lances
+  let memory = null; const nSh = Math.max(2, Math.min(5, hc - 2));
+  try { if (self.crossOriginIsolated && hc >= 4 && !self.DAMA_NO_SHARED) memory = new WebAssembly.Memory({ initial: 128, maximum: 2400, shared: true }); } catch (e) { memory = null; }
+  const want = memory ? nSh : Math.max(1, Math.min(3, hc - 1));
   const src = $('engineSrc').textContent + '\n' + $('workerSrc').textContent + '\nworkerMain(self, self.Dama, 120);';
-  const list = [];
-  let failed = false;
+  const list = [], queue = [];
+  let failed = false, ready = !memory;
+  const send = f => list.forEach((w, k) => w.postMessage(f(k)));
   try {
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     for (let k = 0; k < want; k++) {
       const w = new Worker(url);
-      w.onmessage = ev => onMsg(k, ev.data);
+      w.onmessage = ev => {
+        if (ev.data.type === 'sharedReady') { for (let j = 1; j < want; j++) list[j].postMessage({ cmd: 'init', ttBits: 23, shared: { memory, n: want, k: j, th: ev.data.th } }); ready = true; queue.splice(0).forEach(send); return; }
+        onMsg(k, ev.data);
+      };
       w.onerror = ev => { try { ev.preventDefault(); } catch (e) {} fail(); };
-      w.postMessage({ cmd: 'init', ttBits: want > 1 ? 21 : 22 });
       list.push(w);
+      if (!memory) w.postMessage({ cmd: 'init', ttBits: 22 });
     }
+    if (memory) list[0].postMessage({ cmd: 'init', ttBits: 23, shared: { memory, n: want, k: 0 } });
   } catch (e) { list.forEach(w => { try { w.terminate(); } catch (x) {} }); return fallbackBackend(onMsg); }
   function fail() {
     if (failed) return; failed = true;
-    console.warn('worker falhou, usando plano B');
     list.forEach(w => { try { w.terminate(); } catch (x) {} });
-    backend = fallbackBackend(onMsg); startThinking();
+    if (memory) { console.warn('memória compartilhada falhou, usando workers separados'); self.DAMA_NO_SHARED = true; backend = makeBackend(onMsg); }
+    else { console.warn('worker falhou, usando plano B'); backend = fallbackBackend(onMsg); }
+    startThinking();
   }
-  const b = { n: list.length, post: f => list.forEach((w, k) => w.postMessage(f(k))) };
+  const b = { n: list.length, shared: !!memory, post: f => { if (ready) send(f); else queue.push(f); } };
   memSendAll(b);
   return b;
 }
@@ -185,10 +193,10 @@ function fallbackBackend(onMsg) {
 
 // ---------- memória de aprendizado (fica no aparelho, entre partidas) ----------
 // Cada entrada: [chave1, chave2, nota, profundidade, lance]. O motor consulta essa memória em toda a busca.
-// v3: lei da maioria (v2) e pedra mais avançada (v1) mudaram as notas; memórias antigas são descartadas
-const MEM_KEY = 'dama.memoria.v3', MEM_MAX = 40000, LEARN_MS = 1500;
+// v4: motor novo com rede neural; notas do motor antigo eram piores e em outra escala, por isso são descartadas
+const MEM_KEY = 'dama.memoria.v4', MEM_MAX = 40000, LEARN_MS = 1500;
 const mem = new Map();
-try { localStorage.removeItem('dama.memoria.v1'); localStorage.removeItem('dama.memoria.v2'); } catch (e) {}
+try { localStorage.removeItem('dama.memoria.v1'); localStorage.removeItem('dama.memoria.v2'); localStorage.removeItem('dama.memoria.v3'); } catch (e) {}
 (() => { try { const a = JSON.parse(localStorage.getItem(MEM_KEY) || '[]'); for (let i = 0; i + 4 < a.length; i += 5) mem.set(a[i] + ',' + a[i + 1], a.slice(i, i + 5)); } catch (e) {} })();
 // memória de fábrica: aberturas analisadas a fundo no computador (não substitui entradas mais profundas)
 const MEM_SEED = /*__SEED__*/[];
@@ -403,7 +411,7 @@ function startThinking() {
   const snap = snapshot(), id = st.searchId, n = backend.n;
   if (snap.side === 1) {
     st.thinking = true;
-    backend.post(k => ({ cmd: 'go', id, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: TURN_MS_B, split: n > 1 ? { k, n } : null }));
+    backend.post(k => ({ cmd: 'go', id, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: TURN_MS_B, split: n > 1 && !backend.shared ? { k, n } : null }));
   } else {
     st.thinking = false; // pondera no tempo das vermelhas (só enche as tabelas; não mostra nada)
     backend.post(() => ({ cmd: 'go', id, ponder: true, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: 60000 }));
@@ -421,20 +429,20 @@ function onEngine(k, m) {
   if (m.type !== 'info' && m.type !== 'done') return;
   st.wInfo[k] = m.info;
   if (m.type === 'done') st.wDone[k] = true;
-  // combina: maior nota entre os workers (cada um vê só a sua parte dos lances da raiz)
-  let best = null, nodes = 0, nps = 0, depth = 99;
+  // combina: com raiz dividida, maior nota entre os workers (cada um vê só a sua parte dos lances)
+  let best = null, nodes = 0, nps = 0, depth = 99; const sh = backend && backend.shared;
   for (const i of st.wInfo) {
     if (!i) continue;
     nodes += i.nodes; nps += i.nps;
     if (!i.best) continue;
     depth = Math.min(depth, i.depth);
-    if (!best || i.score > best.score) best = i;
+    if (!best || (sh ? i.depth > best.depth : i.score > best.score)) best = i; // compartilhada: vale quem foi mais fundo
   }
   const n = backend ? backend.n : 1;
   let done = 0; for (let j = 0; j < n; j++) if (st.wDone[j]) done++;
   if (done === n) { st.thinking = false; }
   if (!best) return;
-  st.latest = Object.assign({}, best, { nodes, nps, depth: depth === 99 ? best.depth : depth });
+  st.latest = Object.assign({}, best, { nodes, nps, depth: depth === 99 || sh ? best.depth : depth });
   showEngineLine(st.latest, done === n);
   if (done === n) rememberLatest();
   maybeArrow();
@@ -454,8 +462,9 @@ function fmtScore(s) {
   return (s >= 0 ? '+' : '') + (s / 100).toFixed(2);
 }
 function showEngineLine(i, done) {
+  const sh_ = backend && backend.shared;
   const nps = i.nps >= 1e6 ? (i.nps / 1e6).toFixed(2) + ' M' : Math.round(i.nps / 1000) + ' k';
-  $('eng').textContent = (i.nMoves === 1 ? 'lance único' : `prof ${i.depth}`) + ` · ${nps}nós/s · ${D.moveStr(i.best)} · ${fmtScore(i.score)} · ${backend ? backend.n : 1} worker${backend && backend.n > 1 ? 's' : ''}${workerMode === 'worker' ? '' : ' (thread principal)'}` + (done ? '' : ' …');
+  $('eng').textContent = (i.nMoves === 1 ? 'lance único' : `prof ${i.depth}`) + ` · ${nps}nós/s · ${D.moveStr(i.best)} · ${fmtScore(i.score)} · ${backend ? backend.n : 1} núcleo${backend && backend.n > 1 ? 's' : ''}${sh_ ? ' juntos' : ''} · ${i.kind === 'wasm' ? 'rede neural' : 'motor antigo'}${workerMode === 'worker' ? '' : ' (thread principal)'}` + (done ? '' : ' …');
 }
 
 function pts() { const b = rules.board; let pb = 0, pr = 0; for (let i = 0; i < 64; i++) { const p = b[i]; if (p === 1) pb++; else if (p === 2) pb += 3; else if (p === -1) pr++; else if (p === -2) pr += 3; } return [pb, pr]; }

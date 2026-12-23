@@ -5,6 +5,7 @@ const { Worker, isMainThread, parentPort, workerData } = require('worker_threads
 const fs = require('fs');
 const D = require('../engine.js');
 const ops = require('./openings.json');
+const W = require('../src/wasm.js'), rd = f => new Uint8Array(fs.readFileSync(__dirname + '/../motor/' + f));
 const NODES = 20000, LEARN_NODES = 80000, CYCLES = 3;
 function play(eA, eB, op, aBlack) {
   const host = D.createEngine({ ttBits: 8, learn: false }); const g = D.createGame(host); op.forEach(m => g.play(m));
@@ -30,7 +31,7 @@ function learn(e, snaps) {
   }
 }
 if (!isMainThread) {
-  const eA = D.createEngine({ ttBits: 20 }), eB = D.createEngine({ ttBits: 20, learn: false });
+  const mk = () => W.createWasmEngine(D, rd('dama.wasm'), rd('rede.bin'), { ttBits: 15 }), eA = mk(), eB = mk(); let nMem = 0; const add0 = eA.learnAdd; eA.learnAdd = (...a) => { nMem++; add0(...a); };
   const cyc = [];
   for (let c = 0; c < CYCLES; c++) {
     let sc = 0, n = 0;
@@ -38,7 +39,7 @@ if (!isMainThread) {
       const r = play(eA, eB, ops[k], aBlack); sc += r.res; n++;
       if (r.res < 1) learn(eA, r.snaps); // aprende com derrotas e empates
     }
-    cyc.push({ sc, n, mem: eA.learnCount });
+    cyc.push({ sc, n, mem: nMem });
   }
   parentPort.postMessage(cyc);
 } else {
@@ -46,7 +47,7 @@ if (!isMainThread) {
   Promise.all(Array.from({ length: T }, (_, t) => new Promise(r => new Worker(__filename, { workerData: { ops: all.filter(i => i % T === t) } }).on('message', r)))).then(rs => {
     for (let c = 0; c < CYCLES; c++) {
       const sc = rs.reduce((a, r) => a + r[c].sc, 0), n = rs.reduce((a, r) => a + r[c].n, 0), mem = rs.reduce((a, r) => a + r[c].mem, 0);
-      console.log(`ciclo ${c + 1}: A fez ${sc}/${n} pontos (${(100 * sc / n).toFixed(1)}%), memória ${mem} posições`);
+      console.log(`ciclo ${c + 1}: A fez ${sc}/${n} pontos (${(100 * sc / n).toFixed(1)}%), ${mem} posições gravadas`);
     }
   });
 }

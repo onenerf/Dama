@@ -4,7 +4,8 @@ const { Worker, isMainThread, parentPort, workerData } = require('worker_threads
 const fs = require('fs');
 const D = require('../engine.js');
 if (!isMainThread) {
-  const e = D.createEngine({ ttBits: 22, learn: false });
+  const fs = require('fs'), W = require('../src/wasm.js'), rd = f => new Uint8Array(fs.readFileSync(__dirname + '/../motor/' + f));
+  const e = W.createWasmEngine(D, rd('dama.wasm'), rd('rede.bin'), { ttBits: 21 });
   const out = [];
   for (const p of workerData.list) {
     e.setPosition(p.board, p.side, p.kc, p.hist, p.ply); e.clearTT();

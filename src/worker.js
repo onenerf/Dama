@@ -1,11 +1,28 @@
 // Lógica do Web Worker: busca em fatias (pode ser interrompida/trocada a qualquer momento),
 // memória de aprendizado e análise pós-partida.
 function workerMain(port, D, slice) {
-  var eng = null, job = null, ttBits = 22, pendingLearn = null;
-  function ensure() { if (!eng) { eng = D.createEngine({ ttBits: ttBits }); if (pendingLearn) { eng.learnLoad(pendingLearn); pendingLearn = null; } } }
+  var eng = null, job = null, ttBits = 22, shared = null;
+  var kind = 'js';
+  function ensure() {
+    if (eng) return;
+    try { // motor principal: WebAssembly + rede neural; se o aparelho não aceitar, usa o motor em JS
+      var G = typeof self !== 'undefined' ? self : globalThis;
+      if (shared && G.DamaWasm) { eng = G.DamaWasm.createWasmEngine(D, G.DamaWasm.b64(G.DAMA_BIN.mt), null, { shared: shared }); kind = 'wasm'; return; }
+      if (G.DamaWasm && G.DAMA_BIN && !G.DAMA_FORCE_JS) { eng = G.DamaWasm.createWasmEngine(D, G.DamaWasm.b64(G.DAMA_BIN.wasm), G.DamaWasm.b64(G.DAMA_BIN.net), { ttBits: ttBits - 2 }); kind = 'wasm'; }
+    } catch (e) { eng = null; kind = 'js'; }
+    if (!eng) eng = D.createEngine({ ttBits: ttBits });
+  }
   port.onmessage = function (ev) {
     var m = ev.data;
-    if (m.cmd === 'init') { ttBits = m.ttBits || 22; ensure(); return; }
+    if (m.cmd === 'init') {
+      ttBits = m.ttBits || 22;
+      if (m.shared) { // vários núcleos na mesma memória: o worker 0 prepara tudo e avisa os endereços dos outros
+        var G = self, th = m.shared.th;
+        if (!th) { th = G.DamaWasm.setupShared(G.DamaWasm.b64(G.DAMA_BIN.mt), G.DamaWasm.b64(G.DAMA_BIN.net), m.shared.memory, ttBits - 2, m.shared.n); port.postMessage({ type: 'sharedReady', th: th }); }
+        shared = { memory: m.shared.memory, sp: th[m.shared.k].sp, t: th[m.shared.k].t, k: m.shared.k };
+      }
+      ensure(); return;
+    }
     ensure();
     if (m.cmd === 'learnLoad') { eng.learnLoad(m.arr); return; }
     if (m.cmd === 'learnAdd') { eng.learnAdd(m.e[0], m.e[1], m.e[2], m.e[3], m.e[4]); return; }
@@ -26,7 +43,7 @@ function workerMain(port, D, slice) {
       if (job !== j) return;
       if (j.analyze) return stepAnalyze(j);
       var done = eng.stepSearch(slice);
-      var inf = eng.info();
+      var inf = eng.info(); inf.kind = kind;
       if (!j.ponder && (inf.depth !== j.lastDepth || inf.bestKey !== j.lastKey)) {
         j.lastDepth = inf.depth; j.lastKey = inf.bestKey;
         port.postMessage({ id: j.id, type: 'info', info: inf });
