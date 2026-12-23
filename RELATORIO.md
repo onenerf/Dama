@@ -158,4 +158,8 @@ NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
   - No lance 48 ele sugeriu comer 1 peça (e5xg7), com vitória calculada. Pela maioria, o certo era comer 2 (a3xc5xe3), e aí as vermelhas comem 3.
   - Reanalisando com a regra nova (`tests/review.js`, 5 s por posição), as pretas já estavam piorando nos lances 40–46. Os planos do motor contavam com escolhas de captura que a maioria não permite.
 - **Memórias:** a memória aprendida no aparelho é descartada (v3). A memória de fábrica foi recalculada com a regra nova.
-- **Limite:** os pesos da avaliação (Texel) foram ajustados com partidas da regra antiga. A busca usa a regra nova corretamente, mas reajustar os pesos para a maioria pode render mais força; isso não foi medido.
+- **Reajuste dos pesos para a maioria — MEDIDO, rejeitado:**
+  - Dados: 7200 partidas de auto-jogo com a regra nova, 30 mil nós por lance, 346 mil posições calmas (`data/spM.txt`).
+  - wM (Texel completo, tabelas + parâmetros, a partir de w3): validação 0,0709 → 0,0677. Contra os pesos atuais: +127 =31 −142 em 300 partidas, **−17 Elo** (IC −51…+16). Rejeitado.
+  - wMs (só parâmetros gerais, tabelas atuais): +128 =26 −146, **−21 Elo** (IC −53…+11). Rejeitado.
+  - Conclusão: os pesos w3 continuam os melhores medidos também com a maioria. Melhor ajuste estatístico não virou jogo melhor.

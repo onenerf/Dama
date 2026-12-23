@@ -1,0 +1,11 @@
+posições: 346228 (treino 311606, validação 34622)
+K=4.15 erro treino 0.068935 validação 0.070936
+iter 0 passo 8: melhorou 43, treino 0.066661, validação 0.068703
+iter 1 passo 8: melhorou 23, treino 0.066087, validação 0.067993
+iter 2 passo 4: melhorou 33, treino 0.065839, validação 0.067663
+iter 3 passo 4: melhorou 26, treino 0.065686, validação 0.067684
+iter 4 passo 2: melhorou 30, treino 0.065607, validação 0.067721
+iter 5 passo 2: melhorou 29, treino 0.065527, validação 0.067707
+iter 6 passo 1: melhorou 18, treino 0.065504, validação 0.067689
+iter 7 passo 1: melhorou 13, treino 0.065497, validação 0.067689
+FIM

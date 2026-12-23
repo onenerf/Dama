@@ -46,7 +46,7 @@ if (!W.pmo) { // começa das tabelas padrão
   e.setWeights({ pmo: def.slice(), pme: def.slice() });
 }
 const params = [];
-for (const a of (opt('arrays') || 'pmo,pme').split(',')) {
+for (const a of (opt('arrays') || 'pmo,pme').split(',').filter(x => x && x !== 'none')) {
   if (!W[a]) e.setWeights({ [a]: new Array(32).fill(0) });
   const n = a === 'pk' ? 32 : 28; for (let i = 0; i < n; i++) params.push([a, i]);
 }
@@ -55,7 +55,7 @@ const get = p => p.length === 2 ? W[p[0]][p[1]] : W[p[0]];
 const set = (p, v) => { if (p.length === 2) { const a = W[p[0]].slice(); a[p[1]] = v; e.setWeights({ [p[0]]: a }); } else e.setWeights({ [p[0]]: v }); };
 evalAll(0, N);
 let K = 1, bestK = 1, be = 1e9;
-for (let k = 0.2; k <= 4; k += 0.05) { const x = err(k, 0, NT); if (x < be) { be = x; bestK = k; } }
+for (let k = 0.2; k <= 16; k += 0.05) { const x = err(k, 0, NT); if (x < be) { be = x; bestK = k; } }
 K = bestK;
 console.log(`K=${K.toFixed(2)} erro treino ${be.toFixed(6)} validação ${err(K, NT, N).toFixed(6)}`);
 let cur = be;
