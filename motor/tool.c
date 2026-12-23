@@ -6,13 +6,13 @@
 #include <pthread.h>
 #include <math.h>
 #include <time.h>
-static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH"};
+static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2"};
 static Engine *eng_new(int bits) {
   Engine *e = aligned_alloc(64, (sizeof(Engine) + 63) & ~63ul); memset(e, 0, sizeof *e);
   e->ttMask = (1u << bits) - 1; e->tt = aligned_alloc(64, sizeof(TTB) << bits); memset(e->tt, 0, sizeof(TTB) << bits); eng_defaults(e); return e;
 }
 static void eng_clear(Engine *e) { memset(e->tt, 0, sizeof(TTB) * (e->ttMask + 1ul)); memset(e->hist, 0, sizeof e->hist); memset(e->chist, 0, sizeof e->chist); }
-static Net *load_net(const char *f) { if (!f || !strcmp(f, "-")) return 0; Net *n = aligned_alloc(64, (sizeof(Net) + 63) & ~63ul); FILE *h = fopen(f, "rb"); if (!h || fread(n, 1, sizeof *n, h) != sizeof *n) { fprintf(stderr, "rede %s inválida\n", f); exit(1); } fclose(h); return n; }
+static Net *load_net(const char *f) { if (!f || !strcmp(f, "-")) return 0; Net *n = aligned_alloc(64, (sizeof(Net) + 63) & ~63ul); FILE *h = fopen(f, "rb"); if (!h || fread(n, 1, NET_FILE, h) < NET_FILE - 63) { fprintf(stderr, "rede %s inválida\n", f); exit(1); } fclose(h); net_prepare(n); return n; }
 static void set_opts(Engine *e, const char *o) { // "RFP_D=6,RFP_M=60"
   char b[512]; strncpy(b, o ? o : "", 511); b[511] = 0;
   for (char *t = strtok(b, ","); t; t = strtok(0, ",")) { char *q = strchr(t, '='); if (!q) continue; *q = 0; int ok = 0; for (int i = 0; i < NPAR; i++) if (!strcmp(PN[i], t)) { e->par[i] = atoi(q + 1); ok = 1; } if (!ok) { fprintf(stderr, "opção %s?\n", t); exit(1); } }
@@ -68,7 +68,7 @@ static void *match_thread(void *x) {
       for (int ply = nOpen;; ply++) {
         memcpy(j->hk, hk, nk * 8); j->hp = nk; set_root(j, &p, ply); if (game_over(j, &w)) break;
         hk[nk++] = p.key; Move m[MAXMOVES]; int n = gen(&p, m); Move b = m[0];
-        if (n > 1) { int k = (p.side == c) ? 0 : 1; Engine *g = e[k]; memcpy(g->hk, hk, (nk - 1) * 8); g->hp = nk - 1; set_root(g, &p, ply); start_search(g, a->ms, a->nodes, 99, 0, 1); step_search(g, 0); b = g->mv[MAXPLY][0]; pthread_mutex_lock(a->mu); a->nn[k] += g->nodes; a->dep[k] += g->done; a->cnt[k]++; pthread_mutex_unlock(a->mu); }
+        if (n > 1) { int k = (p.side == c) ? 0 : 1; Engine *g = e[k]; memcpy(g->hk, hk, (nk - 1) * 8); g->hp = nk - 1; set_root(g, &p, ply); start_search(g, a->ms, g->par[P_TMC] ? (u64)g->par[P_TMC] * 1000 : a->nodes, 99, 0, 1); step_search(g, 0); b = g->mv[MAXPLY][0]; pthread_mutex_lock(a->mu); a->nn[k] += g->nodes; a->dep[k] += g->done; a->cnt[k]++; pthread_mutex_unlock(a->mu); }
         Pos q; make(&p, &b, &q); p = q;
       }
       a->res[t * 2 + c] = c == 0 ? w : -w;
@@ -103,5 +103,16 @@ int main(int c, char **v) {
     double m = s1 / a.pairs, sd = sqrt((s2 / a.pairs - m * m) / a.pairs); 
 #define ELO(p) ((p) <= 0.0005 ? -999. : (p) >= 0.9995 ? 999. : -400 * log10(1 / (p) - 1))
     printf("+%d =%d -%d  %.1f%%  Elo %+.0f [%+.0f %+.0f]  prof %.1f/%.1f  nós/lance %.0fk/%.0fk  %.0fs\n", w, d, l, m * 100, ELO(m), ELO(m - 1.96 * sd), ELO(m + 1.96 * sd), dep[0] / cnt[0], dep[1] / cnt[1], nn[0] / 1e3 / cnt[0], nn[1] / 1e3 / cnt[1], wall() - t); return 0; }
+  if (c > 1 && !strcmp(v[1], "stab")) { // stab rede nós refnós k n < posições: iterações de cada posição + perda de cada lance que foi o melhor em algum momento
+    Net *n = load_net(v[2]); Engine *e = eng_new(19), *r = eng_new(19); e->net = r->net = n; u64 lim = atoll(v[3]), rl = atoll(v[4]); int K = atoi(v[5]), NN = atoi(v[6]), id = 0; char b[64]; int sd, kc, ply;
+    for (; scanf("%63s %d %d %d", b, &sd, &kc, &ply) == 4; id++) { if (id % NN != K) continue;
+      Pos p = {{0, 0}, 0, sd < 0, kc, 0}; for (int i = 0; i < 32; i++) { if (b[i] == 'b' || b[i] == 'B') p.c[0] |= 1u << i; if (b[i] == 'r' || b[i] == 'R') p.c[1] |= 1u << i; if (b[i] == 'B' || b[i] == 'R') p.k |= 1u << i; }
+      eng_clear(e); e->hp = 0; set_root(e, &p, ply); start_search(e, 0, lim, 1, 0, 1); if (e->n < 2) continue; Move seen[32]; int sv[32], ns = 0;
+      for (int d = 1; d < 60; d++) { e->maxDepth = d; e->active = 1; step_search(e, 0); if (e->done < d) break; Move m = e->mv[MAXPLY][0]; int j; for (j = 0; j < ns; j++) if (seen[j].from == m.from && seen[j].to == m.to && seen[j].cap == m.cap) break;
+        if (j == ns && ns < 32) { seen[ns] = m; sv[ns++] = INF_; }
+        printf("I %d %d %d %llu %d %d %d %d %d\n", id, e->n, d, (unsigned long long)e->nodes, j, e->score, e->eff, e->stable, e->drop); if (abs(e->score) > MATE_TH) break; }
+      for (int j = 0; j < ns; j++) { Pos q; make(&p, &seen[j], &q); eng_clear(r); r->hp = 0; set_root(r, &p, ply); set_root(r, &q, ply + 1); int w, s; if (game_over(r, &w)) s = -w * (q.side ? -1 : 1) * WIN; else { Move mm[MAXMOVES]; if (gen(&q, mm) == 1) { Pos q2; make(&q, &mm[0], &q2); set_root(r, &q2, ply + 2); if (game_over(r, &w)) s = w * (q2.side ? -1 : 1) * WIN; else { start_search(r, 0, rl, 60, 0, 1); if (r->n == 1) s = INF_; else { step_search(r, 0); s = r->score; } } } else { start_search(r, 0, rl, 60, 0, 1); step_search(r, 0); s = -r->score; } } printf("M %d %d %d\n", id, j, s); }
+      fflush(stdout); }
+    return 0; }
   printf("uso: tool perft|check|bench|gen|match\n"); return 1;
 }

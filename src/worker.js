@@ -8,7 +8,10 @@ function workerMain(port, D, slice) {
     try { // motor principal: WebAssembly + rede neural; se o aparelho não aceitar, usa o motor em JS
       var G = typeof self !== 'undefined' ? self : globalThis;
       if (shared && G.DamaWasm) { eng = G.DamaWasm.createWasmEngine(D, G.DamaWasm.b64(G.DAMA_BIN.mt), null, { shared: shared }); kind = 'wasm'; return; }
-      if (G.DamaWasm && G.DAMA_BIN && !G.DAMA_FORCE_JS) { eng = G.DamaWasm.createWasmEngine(D, G.DamaWasm.b64(G.DAMA_BIN.wasm), G.DamaWasm.b64(G.DAMA_BIN.net), { ttBits: ttBits - 2 }); kind = 'wasm'; }
+      if (G.DamaWasm && G.DAMA_BIN && !G.DAMA_FORCE_JS) {
+        var mk = function (bin) { eng = G.DamaWasm.createWasmEngine(D, G.DamaWasm.b64(bin), G.DamaWasm.b64(G.DAMA_BIN.net), { ttBits: ttBits - 2 }); kind = 'wasm'; };
+        try { if (G.DAMA_NO_RELAXED) throw 0; mk(G.DAMA_BIN.wasm); } catch (e) { mk(G.DAMA_BIN.sd); } // navegador antigo: versão compatível, mesmos resultados
+      }
     } catch (e) { eng = null; kind = 'js'; }
     if (!eng) eng = D.createEngine({ ttBits: ttBits });
   }
@@ -18,7 +21,7 @@ function workerMain(port, D, slice) {
       ttBits = m.ttBits || 22;
       if (m.shared) { // vários núcleos na mesma memória: o worker 0 prepara tudo e avisa os endereços dos outros
         var G = self, th = m.shared.th;
-        if (!th) { th = G.DamaWasm.setupShared(G.DamaWasm.b64(G.DAMA_BIN.mt), G.DamaWasm.b64(G.DAMA_BIN.net), m.shared.memory, ttBits - 2, m.shared.n); port.postMessage({ type: 'sharedReady', th: th }); }
+        if (!th) { th = G.DamaWasm.setupShared(G.DamaWasm.b64(G.DAMA_BIN.mt), G.DamaWasm.b64(G.DAMA_BIN.net), m.shared.memory, ttBits - 2, m.shared.n); port.postMessage({ type: 'sharedReady', th: th, stopw: th.stopw }); }
         shared = { memory: m.shared.memory, sp: th[m.shared.k].sp, t: th[m.shared.k].t, k: m.shared.k };
       }
       ensure(); return;
@@ -28,27 +31,33 @@ function workerMain(port, D, slice) {
     if (m.cmd === 'learnAdd') { eng.learnAdd(m.e[0], m.e[1], m.e[2], m.e[3], m.e[4]); return; }
     if (m.cmd === 'stop') { job = null; return; }
     if (m.cmd === 'go') {
+      if (shared) eng.setGen(m.gen);
       eng.setPosition(m.board, m.side, m.kc, m.hist, m.ply);
       eng.startSearch({ timeMs: m.timeMs || 0, maxDepth: m.maxDepth || 99, split: m.split });
       job = { id: m.id, ponder: !!m.ponder, lastKey: -1, lastDepth: -1 };
       loop(job);
     }
     if (m.cmd === 'analyze') { // posições em ordem (do fim da partida para o começo)
+      if (shared) eng.setGen(m.gen);
       job = { id: m.id, analyze: true, list: m.positions, i: 0, timeMs: m.timeMs, running: false };
       loop(job);
     }
   };
+  function info() { var i = eng.info(); i.kind = kind; return i; }
+  function post(j) {
+    if (j.ponder) return; var inf = info();
+    if (inf.depth !== j.lastDepth || inf.bestKey !== j.lastKey) { j.lastDepth = inf.depth; j.lastKey = inf.bestKey; port.postMessage({ id: j.id, type: 'info', info: inf }); }
+  }
   function loop(j) {
     setTimeout(function () {
       if (job !== j) return;
       if (j.analyze) return stepAnalyze(j);
-      var done = eng.stepSearch(slice);
-      var inf = eng.info(); inf.kind = kind;
-      if (!j.ponder && (inf.depth !== j.lastDepth || inf.bestKey !== j.lastKey)) {
-        j.lastDepth = inf.depth; j.lastKey = inf.bestKey;
-        port.postMessage({ id: j.id, type: 'info', info: inf });
-      }
-      if (done) { if (!j.ponder) port.postMessage({ id: j.id, type: 'done', info: inf }); job = null; }
+      // com memória compartilhada a busca não precisa ser fatiada: a tela para pelo sinal na memória e as novidades saem a cada iteração
+      if (shared) eng.onIter = j.ponder ? null : function () { post(j); };
+      var done = eng.stepSearch(shared ? 0 : slice);
+      if (shared) eng.onIter = null;
+      post(j);
+      if (done) { if (!j.ponder) port.postMessage({ id: j.id, type: 'done', info: info() }); job = null; }
       else loop(j);
     }, 0);
   }

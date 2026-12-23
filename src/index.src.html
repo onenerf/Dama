@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1d1f23">
 <title>Dama — motor sugere as pretas</title>
-<meta name="claude:search" content="Tabuleiro de dama 8x8 para celular em que a pessoa joga com as duas cores. Um motor de busca forte roda num Web Worker e sugere, com uma seta, o melhor lance das pretas, com relógio de 15 segundos por jogada. Damas voadoras, captura obrigatória, fim por pontos; tema claro e escuro e modo tela cheia.">
+<meta name="claude:search" content="Tabuleiro de dama 8x8 para celular em que a pessoa joga com as duas cores. Um motor de busca forte roda num Web Worker e sugere, com uma seta, o melhor lance das pretas, e avisa quando já pode jogar. Damas voadoras, captura obrigatória, fim por pontos; tema claro e escuro e modo tela cheia.">
 <style>
 :root{
   --bg:#f4f1ea; --fg:#1d1f23; --muted:#6b6f76; --panel:#ffffff; --line:#ddd6c8;
   --light:#efe3c8; --dark:#9c6b43; --sel:#ffd54a; --dot:rgba(20,120,60,.75); --cap:#e53935;
   --black1:#2a2a2e; --black2:#0d0d10; --red1:#e0473c; --red2:#9f1c14; --crown:#ffd54a;
-  --arrow:#1e88e5; --arrow2:#ff9800; --btn:#e9e3d6; --btnfg:#1d1f23; --accent:#1e88e5;
+  --arrow:#1e88e5; --arrow2:#ff9800; --arrowok:#12a150; --btn:#e9e3d6; --btnfg:#1d1f23; --accent:#1e88e5;
 }
 html.dark{
   --bg:#15171a; --fg:#e8e6e1; --muted:#9aa0a6; --panel:#1f2226; --line:#30343a;
@@ -44,6 +44,9 @@ button.primary{background:var(--accent);color:#fff;border-color:transparent}
 #msg.cap{color:var(--cap)}
 #changed{display:inline-block;margin-left:6px;padding:0 6px;border-radius:6px;background:var(--arrow2);color:#000;font-size:12px;opacity:0;transition:opacity .25s}
 #changed.on{opacity:1}
+#ready{display:none;margin-left:8px;padding:1px 8px;border-radius:7px;background:var(--arrowok);color:#fff;font-size:13px;font-weight:650}
+#ready.on{display:inline-block}
+.arrow.ok{--arrow:var(--arrowok)}
 .bar{display:flex;gap:6px;margin-top:6px}
 .bar button{flex:1}
 #logBox{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:21;padding:16px}
@@ -68,6 +71,7 @@ body.fs header,body.fs .info,body.fs .bar,body.fs #endMsg,body.fs .clocks{displa
 body.fs #fsBar{display:flex;align-items:center;gap:4px;width:var(--bs);height:44px;flex:0 0 44px;padding:0 2px}
 body.fs #fsBar .mini{flex:1;font-size:12px;display:flex;align-items:center;gap:4px;padding:0 6px;height:26px;border-radius:7px;background:var(--panel);border:1px solid var(--line);font-variant-numeric:tabular-nums;justify-content:space-between}
 body.fs #fsBar .mini.active{border-color:var(--accent)}
+body.fs #fsBar .mini.ok{border-color:var(--arrowok);box-shadow:0 0 0 1px var(--arrowok) inset}
 body.fs #fsBar .mini.zero b{color:var(--cap);animation:blink .6s steps(2) infinite}
 body.fs #fsBar button{min-height:44px;min-width:44px;padding:0 6px;font-size:12px;background:transparent;border:none;color:var(--muted)}
 body.fs #fsBar button span{display:inline-block;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
@@ -95,7 +99,7 @@ body.fs #board{border-radius:0}
   <div id="boardWrap"><svg id="board" viewBox="0 0 800 800" aria-label="Tabuleiro"></svg></div>
   <div id="endMsg"></div>
   <div class="info">
-    <div id="msg">—</div>
+    <div><span id="msg">—</span><span id="ready"></span></div>
     <div><span class="muted">Força:</span> <i class="sw b"></i>Pretas <b id="ptsB">12</b> × <b id="ptsR">12</b> Vermelhas<i class="sw r" style="margin-left:6px"></i> <span class="muted">(pedra 1, dama 3) · só damas: <span id="kcv">0</span>/20</span></div>
     <div><span class="muted">Última busca das pretas:</span> <span id="eng">—</span><span id="changed">mudou</span></div>
     <div><span class="muted">Memória:</span> <span id="memv">0</span> <span class="muted">posições aprendidas</span> <span id="learnv"></span></div>
@@ -136,6 +140,9 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const TURN_MS_B = 12000, TURN_MS_R = 15000; // pretas 12 s, vermelhas 15 s
 // seta aparece logo após o lance das vermelhas: assim que a busca chega à profundidade 14 (ou 0,4 s)
 const ARROW_MIN_DEPTH = 14, ARROW_MAX_WAIT_MS = 400;
+// "pode jogar": o mesmo lance ficou em 1º por 4 níveis seguidos de profundidade, a nota não caiu e já foram vistas posições suficientes;
+// depois de READY_SOFT_MS bastam 2 níveis; só as posições realmente difíceis vão até READY_MAX_MS. Medido com "tool match" e as opções TM/TMN (RELATORIO, seção 12)
+const READY_STABLE = 4, READY_DROP = 15, READY_NODES = 2e6, READY_DEEP = 19, READY_SOFT_MS = 4000, READY_MAX_MS = 7000; // READY_DEEP: já conhecida a fundo (memória ou tempo das vermelhas)
 
 // ---------- preferências ----------
 const prefs = (() => { try { return JSON.parse(localStorage.getItem('dama.prefs') || '{}') || {}; } catch (e) { return {}; } })();
@@ -153,14 +160,14 @@ function makeBackend(onMsg) {
   const want = memory ? nSh : Math.max(1, Math.min(3, hc - 1));
   const src = $('engineSrc').textContent + '\n' + $('workerSrc').textContent + '\nworkerMain(self, self.Dama, 120);';
   const list = [], queue = [];
-  let failed = false, ready = !memory;
+  let failed = false, ready = !memory, stopw = 0;
   const send = f => list.forEach((w, k) => w.postMessage(f(k)));
   try {
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     for (let k = 0; k < want; k++) {
       const w = new Worker(url);
       w.onmessage = ev => {
-        if (ev.data.type === 'sharedReady') { for (let j = 1; j < want; j++) list[j].postMessage({ cmd: 'init', ttBits: 23, shared: { memory, n: want, k: j, th: ev.data.th } }); ready = true; queue.splice(0).forEach(send); return; }
+        if (ev.data.type === 'sharedReady') { for (let j = 1; j < want; j++) list[j].postMessage({ cmd: 'init', ttBits: 23, shared: { memory, n: want, k: j, th: ev.data.th } }); stopw = ev.data.stopw; ready = true; queue.splice(0).forEach(send); return; }
         onMsg(k, ev.data);
       };
       w.onerror = ev => { try { ev.preventDefault(); } catch (e) {} fail(); };
@@ -176,7 +183,8 @@ function makeBackend(onMsg) {
     else { console.warn('worker falhou, usando plano B'); backend = fallbackBackend(onMsg); }
     startThinking();
   }
-  const b = { n: list.length, shared: !!memory, post: f => { if (ready) send(f); else queue.push(f); } };
+  // halt: para na hora a busca compartilhada (ela não é fatiada); os 'go' seguintes levam o número novo
+  const b = { n: list.length, shared: !!memory, gen: 0, halt() { if (stopw) { const a = new Int32Array(memory.buffer); b.gen = Atomics.add(a, stopw >> 2, 1) + 1; } }, post: f => { if (ready) send(f); else queue.push(f); } };
   memSendAll(b);
   return b;
 }
@@ -186,7 +194,7 @@ function fallbackBackend(onMsg) {
   const port = { postMessage: m => setTimeout(() => onMsg(0, m), 0), onmessage: null };
   new Function('port', 'D', $('workerSrc').textContent + '\nworkerMain(port, D, 40);')(port, D);
   port.onmessage({ data: { cmd: 'init', ttBits: 20 } });
-  const b = { n: 1, post: f => port.onmessage({ data: f(0) }) };
+  const b = { n: 1, gen: 0, halt() {}, post: f => port.onmessage({ data: f(0) }) };
   memSendAll(b);
   return b;
 }
@@ -298,7 +306,7 @@ function render() {
 
 function drawArrow(m, pulse) {
   const pts = [m.from].concat(m.path).map(sqXY);
-  const g = el('g', { class: 'arrow' + (pulse ? ' pulse' : ''), 'pointer-events': 'none', opacity: .88 }, svg);
+  const g = el('g', { class: 'arrow' + (pulse ? ' pulse' : '') + (st.ready ? ' ok' : ''), 'pointer-events': 'none', opacity: .88 }, svg);
   // encurta o último segmento para a ponta
   const [x1, y1] = pts[pts.length - 2], [x2, y2] = pts[pts.length - 1];
   const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
@@ -307,7 +315,8 @@ function drawArrow(m, pulse) {
   el('path', { d: dd, fill: 'none', stroke: 'var(--arrow)', 'stroke-width': 14, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, g);
   const px = -uy, py = ux;
   el('polygon', { points: `${x2},${y2} ${ex - ux * 6 + px * 22},${ey - uy * 6 + py * 22} ${ex - ux * 6 - px * 22},${ey - uy * 6 - py * 22}`, fill: 'var(--arrow)', stroke: 'var(--arrow)', 'stroke-width': 4, 'stroke-linejoin': 'round' }, g);
-  el('circle', { cx: pts[0][0], cy: pts[0][1], r: 11, fill: 'var(--arrow)' }, g);
+  el('circle', { cx: pts[0][0], cy: pts[0][1], r: st.ready ? 20 : 11, fill: 'var(--arrow)' }, g);
+  if (st.ready) el('path', { d: `M${pts[0][0] - 9} ${pts[0][1]} l6 7 l12 -13`, fill: 'none', stroke: '#fff', 'stroke-width': 5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
 }
 
 // ---------- seleção / jogada por toque ----------
@@ -392,7 +401,8 @@ function startLearning() {
   game.moves = all; game.sync();
   const n = backend.n, id = ++st.searchId;
   st.learn = { id, total: list.length, done: 0, added: 0 };
-  backend.post(k => ({ cmd: 'analyze', id, timeMs: LEARN_MS, positions: list.filter((_, i) => i % n === k) }));
+  backend.halt(); backend.post(() => ({ cmd: 'stop' }));
+  backend.post(k => ({ cmd: 'analyze', id, gen: backend.gen, timeMs: LEARN_MS, positions: list.filter((_, i) => i % n === k) }));
   showLearn();
 }
 function showLearn() {
@@ -401,20 +411,48 @@ function showLearn() {
   el.textContent = L.done >= L.total ? `· partida aprendida (+${L.added})` : `· aprendendo com a partida ${L.done}/${L.total}…`;
 }
 
+function ponder(s, ms) { const id = st.searchId; backend.post(() => ({ cmd: 'go', id, gen: backend.gen, ponder: true, board: s.board, side: s.side, kc: s.kc, hist: s.hist, ply: s.ply, timeMs: ms })); }
+function showReady() {
+  const r = $('ready'); r.classList.toggle('on', !!st.ready); $('fB').classList.toggle('ok', !!st.ready);
+  if (st.ready) r.textContent = `✓ pode jogar (${(st.readyMs / 1000).toFixed(1).replace('.', ',')} s)`;
+}
+// lance confirmado: trava a seta (verde) e usa o tempo que sobrar para já estudar a resposta das vermelhas
+function setReady() {
+  if (st.ready || !st.latest || !st.latest.best) return;
+  const best = st.latest.best;
+  st.ready = true; st.readyMs = performance.now() - st.turnStart; st.thinking = false;
+  backend.halt(); backend.post(() => ({ cmd: 'stop' }));
+  showEngineLine(st.latest, true); rememberLatest(); showReady();
+  st.arrowShown = true; st.arrowMove = best; st.shownKey = st.latest.bestKey; render();
+  const m = rules.legalMoves(false).find(x => x.from === best.from && x.to === best.to && x.path.join() === best.path.join() && x.caps.join() === best.caps.join());
+  if (m && game.play(m)) { const s = snapshot(), over = rules.status().over; game.undo(); if (!over) ponder(s, 20000); }
+}
+// confirma quando o lance se manteve por vários níveis de profundidade sem a nota cair
+function checkReady(i) {
+  const s = st.stab, n = backend.n;
+  if (i.depth !== s.depth) { s.drop = s.depth ? s.score - i.score : 0; s.score = i.score; s.depth = i.depth; if (i.bestKey !== s.key) { s.key = i.bestKey; s.from = i.depth; } }
+  else if (i.bestKey !== s.key) { s.key = i.bestKey; s.from = i.depth; }
+  // memória compartilhada: vale a contagem do próprio núcleo mais fundo; dividida: a do conjunto
+  const own = i.stable || 0, stable = backend.shared ? own : i.depth >= READY_DEEP ? Math.max(own, i.depth - s.from) : i.depth - s.from, drop = backend.shared ? i.drop : s.drop;
+  if (i.nMoves === 1) return true;
+  if (i.depth < ARROW_MIN_DEPTH || drop > READY_DROP) return false;
+  if (stable >= READY_STABLE) return i.depth >= READY_DEEP || i.nodes >= READY_NODES * (n + 1) / 2;
+  return stable >= 2 && performance.now() - st.turnStart >= READY_SOFT_MS;
+}
 function startThinking() {
   st.searchId++;
-  st.wInfo = []; st.wDone = [];
+  st.wInfo = []; st.wDone = []; st.ready = false; st.stab = { key: 0, from: 0, depth: 0, score: 0, drop: 0 }; showReady();
   const ln = $('eng'); if (ln.textContent.endsWith(' …')) ln.textContent = ln.textContent.slice(0, -2);
   if (!backend) return;
-  backend.post(() => ({ cmd: 'stop' }));
+  backend.halt(); backend.post(() => ({ cmd: 'stop' }));
   if (!st.started || st.over) { st.thinking = false; return; }
   const snap = snapshot(), id = st.searchId, n = backend.n;
   if (snap.side === 1) {
     st.thinking = true;
-    backend.post(k => ({ cmd: 'go', id, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: TURN_MS_B, split: n > 1 && !backend.shared ? { k, n } : null }));
+    backend.post(k => ({ cmd: 'go', id, gen: backend.gen, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: TURN_MS_B, split: n > 1 && !backend.shared ? { k, n } : null }));
   } else {
     st.thinking = false; // pondera no tempo das vermelhas (só enche as tabelas; não mostra nada)
-    backend.post(() => ({ cmd: 'go', id, ponder: true, board: snap.board, side: snap.side, kc: snap.kc, hist: snap.hist, ply: snap.ply, timeMs: 60000 }));
+    ponder(snap, 60000);
   }
 }
 function restartThinking() { startThinking(); }
@@ -425,17 +463,18 @@ function onEngine(k, m) {
     if (m.type === 'analyzed') { st.learn.done++; if (m.entry) { const before = mem.size; memAdd(m.entry); if (mem.size > before) st.learn.added++; } }
     showLearn(); return;
   }
-  if (m.id !== st.searchId || rules.side !== 1 || st.over) return;
+  if (m.id !== st.searchId || rules.side !== 1 || st.over || st.ready) return;
   if (m.type !== 'info' && m.type !== 'done') return;
   st.wInfo[k] = m.info;
   if (m.type === 'done') st.wDone[k] = true;
   // combina: com raiz dividida, maior nota entre os workers (cada um vê só a sua parte dos lances)
   let best = null, nodes = 0, nps = 0, depth = 99; const sh = backend && backend.shared;
-  for (const i of st.wInfo) {
-    if (!i) continue;
+  const allDone = st.wInfo.length && st.wInfo.every((_, j) => st.wDone[j]);
+  for (let j = 0; j < st.wInfo.length; j++) {
+    const i = st.wInfo[j]; if (!i) continue;
     nodes += i.nodes; nps += i.nps;
     if (!i.best) continue;
-    depth = Math.min(depth, i.depth);
+    if (!st.wDone[j] || allDone) depth = Math.min(depth, i.depth); // parte já resolvida não segura a profundidade das outras
     if (!best || (sh ? i.depth > best.depth : i.score > best.score)) best = i; // compartilhada: vale quem foi mais fundo
   }
   const n = backend ? backend.n : 1;
@@ -443,13 +482,16 @@ function onEngine(k, m) {
   if (done === n) { st.thinking = false; }
   if (!best) return;
   st.latest = Object.assign({}, best, { nodes, nps, depth: depth === 99 || sh ? best.depth : depth });
-  showEngineLine(st.latest, done === n);
-  if (done === n) rememberLatest();
+  const heard = st.wInfo.filter(Boolean).length === n, won = best.score > D.MATE_TH;
+  if (done === n || (heard && checkReady(st.latest)) || (won && st.wDone[st.wInfo.indexOf(best)])) return setReady();
+  showEngineLine(st.latest, false);
   maybeArrow();
 }
 function maybeArrow() {
   const inf = st.latest; if (!inf || !inf.best) return;
   const el = performance.now() - st.turnStart;
+  if (st.ready) return;
+  if (st.started && !st.over && st.thinking && (el >= READY_MAX_MS || (el >= READY_SOFT_MS && checkReady(inf)))) return setReady();
   if (!st.arrowShown && (inf.depth >= ARROW_MIN_DEPTH || el >= ARROW_MAX_WAIT_MS || inf.nMoves === 1)) {
     st.arrowShown = true; st.arrowMove = inf.best; st.shownKey = inf.bestKey; render();
   } else if (st.arrowShown && inf.bestKey !== st.shownKey) {
@@ -614,7 +656,7 @@ function loadPosition(board, side) { // usado nos testes automáticos
   game.startBoard = Int8Array.from(board); game.startSide = side; game.moves = []; st.notes = []; st.gameId = Date.now();
   st.started = true; st.sel = null; st.prefix = []; $('overlay').classList.remove('on'); onPosition();
 }
-window.__dama = { st, game, rules, loadPosition, mem, gameText, gameRecord, loadGames, refresh: () => onPosition(), get backend() { return backend; }, get mode() { return workerMode; } };
+window.__dama = { st, game, rules, loadPosition, doMove, mem, gameText, gameRecord, loadGames, refresh: () => onPosition(), get backend() { return backend; }, get mode() { return workerMode; } };
 })();
 </script>
 </body>

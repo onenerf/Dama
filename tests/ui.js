@@ -80,7 +80,7 @@ const path = require('path');
   // dama: captura múltipla com seta contínua
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ f4: 2, d6: -1, b6: -1, b4: -1, g5: -1, h8: -1 }));
   await page.waitForTimeout(1500);
-  ok(await page.locator('g.arrow path').count() === 1, 'captura múltipla = uma única seta (caminho contínuo)');
+  ok(await page.locator('g.arrow').count() === 1 && await page.locator('g.arrow path[stroke-width="14"]').count() === 1, 'captura múltipla = uma única seta (caminho contínuo)');
   await shot('ui_multi');
   // fim de partida
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ a1: 2, b2: -1, c3: -1 }));

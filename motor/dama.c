@@ -2,6 +2,7 @@
 #ifdef __wasm__
 __attribute__((import_module("env"), import_name("now"))) extern double js_now(void);
 double now_ms(void) { return js_now(); }
+__attribute__((import_module("env"), import_name("iter"))) extern void js_iter(void);
 void *memset(void *d, int c, __SIZE_TYPE__ n) { u8 *p = d; while (n--) *p++ = c; return d; }
 void *memcpy(void *d, const void *s, __SIZE_TYPE__ n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
 #else
@@ -167,35 +168,100 @@ int hc_eval(const Pos *p) {
 
 // ---------- rede neural ----------
 #define KCF(k) (128 + ((k) + 1) / 2)
-static inline void addf(i16 *restrict a, const i16 *restrict w, int sg) { if (sg > 0) for (int i = 0; i < NH; i++) a[i] += w[i]; else for (int i = 0; i < NH; i++) a[i] -= w[i]; }
-static void diff(const Net *n, i16 (*acc)[NH], u32 x, int t, int sg) { for (; x; x &= x - 1) { int s = CTZ(x); addf(acc[0], n->ft[t * 32 + s], sg); addf(acc[1], n->ft[(t ^ 2) * 32 + 31 - s], sg); } }
+#if DIM_L != 8 && !defined(NN_REF)
+#define NN_REF
+#endif
+#ifdef NN_REF
+#define FB0(n) (n)->fb
+#else
+#define FB0(n) (n)->fb1
+#endif
+typedef i16 vblk __attribute__((vector_size(64), aligned(2), may_alias)); // 32 neurônios de uma vez (4 registradores no WebAssembly)
+// soma e subtrai todas as mudanças numa passada só: d = s + somas - subtrações
+static void acc_apply(i16 *restrict d, const i16 *s, const i16 *const *A, int na, const i16 *const *S, int ns) {
+  for (int i = 0; i < NH; i += 32) {
+    vblk v = *(const vblk *)(s + i);
+    for (int k = 0; k < na; k++) v += *(const vblk *)(A[k] + i);
+    for (int k = 0; k < ns; k++) v -= *(const vblk *)(S[k] + i);
+    *(vblk *)(d + i) = v;
+  }
+}
 static void acc_update(Engine *e, int ply) {
   int a = ply; while (a > 0 && !e->accOk[a]) a--;
-  const Net *n = e->net; i16 (*w)[NH] = e->acc[ply]; const Pos *q = &e->pos[ply]; static const Pos zero; const Pos *o = &e->pos[a];
-  if (!e->accOk[a]) { for (int i = 0; i < NH; i++) w[0][i] = w[1][i] = n->fb[i]; o = &zero; }
-  else if (a != ply) memcpy(w, e->acc[a], sizeof e->acc[0]);
+  const Net *n = e->net; const Pos *q = &e->pos[ply]; static const Pos zero; const Pos *o = &e->pos[a]; const i16 *b0 = e->acc[a][0], *b1 = e->acc[a][1];
+  if (!e->accOk[a]) { b0 = b1 = FB0(n); o = &zero; }
   u32 on[4] = {o->c[0] & ~o->k, o->c[0] & o->k, o->c[1] & ~o->k, o->c[1] & o->k}, nw[4] = {q->c[0] & ~q->k, q->c[0] & q->k, q->c[1] & ~q->k, q->c[1] & q->k};
-  for (int t = 0; t < 4; t++) { diff(n, w, on[t] & ~nw[t], t, -1); diff(n, w, nw[t] & ~on[t], t, 1); }
+  const i16 *A[2][34], *S[2][34]; int na = 0, ns = 0;
+  for (int t = 0; t < 4; t++) {
+    for (u32 x = nw[t] & ~on[t]; x; x &= x - 1) { int c = CTZ(x); A[0][na] = n->ft[t * 32 + c]; A[1][na++] = n->ft[(t ^ 2) * 32 + 31 - c]; }
+    for (u32 x = on[t] & ~nw[t]; x; x &= x - 1) { int c = CTZ(x); S[0][ns] = n->ft[t * 32 + c]; S[1][ns++] = n->ft[(t ^ 2) * 32 + 31 - c]; }
+  }
   int ko = o == &zero ? -1 : KCF(o->kc > 19 ? 19 : o->kc), kn = KCF(q->kc > 19 ? 19 : q->kc);
-  if (ko != kn) { if (ko >= 0) { addf(w[0], n->ft[ko], -1); addf(w[1], n->ft[ko], -1); } addf(w[0], n->ft[kn], 1); addf(w[1], n->ft[kn], 1); }
+  if (ko != kn) { A[0][na] = A[1][na] = n->ft[kn]; na++; if (ko >= 0) { S[0][ns] = S[1][ns] = n->ft[ko]; ns++; } }
+  acc_apply(e->acc[ply][0], b0, A[0], na, S[0], ns); acc_apply(e->acc[ply][1], b1, A[1], na, S[1], ns);
   e->accOk[ply] = 1;
 }
+// 2ª camada em 8 bits: ativação 0..127 (metade da escala) x peso -127..127; mesmo resultado em todos os processadores
+void net_prepare(Net *n) {
+  for (int b = 0; b < NB; b++) for (int i = 0; i < 2 * NH; i++) for (int k = 0; k < NL2; k++) { int w = n->l1[b][k][i]; n->l1q[b][i / 4][4 * k + i % 4] = w > 127 ? 127 : w < -127 ? -127 : w; }
+  for (int i = 0; i < NH; i++) n->fb1[i] = n->fb[i] + 1; // +1: arredonda na divisão por 2
+}
+#ifndef NN_REF
+#ifdef __wasm__
+#include <wasm_simd128.h>
+#ifdef __wasm_relaxed_simd__
+#define DOT4(s, w, x) wasm_i32x4_relaxed_dot_i8x16_i7x16_add(w, x, s)
+#else
+#define DOT4(s, w, x) wasm_i32x4_add(s, wasm_i32x4_extadd_pairwise_i16x8(wasm_i16x8_add(wasm_i8x16_shuffle(wasm_i16x8_extmul_low_i8x16(w, x), wasm_i16x8_extmul_high_i8x16(w, x), 0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 28, 29), wasm_i8x16_shuffle(wasm_i16x8_extmul_low_i8x16(w, x), wasm_i16x8_extmul_high_i8x16(w, x), 2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 30, 31))))
+#endif
+#else
+#include <immintrin.h>
+#endif
+#endif
 int nn_eval(Engine *e, int ply) {
   if (!e->accOk[ply]) acc_update(e, ply);
   const Net *n = e->net; const Pos *p = &e->pos[ply];
   int pc = POP(p->c[0] | p->c[1]), bk = (pc - 1) / 3; if (bk > NB - 1) bk = NB - 1; if (bk < 0) bk = 0;
+  i32 out = n->b2[bk], h[NL2] __attribute__((aligned(32)));
+#ifdef NN_REF // conta de referência, em 16 bits
   i16 x[2 * NH];
   for (int j = 0; j < 2; j++) { const i16 *a = e->acc[ply][p->side ^ j]; for (int i = 0; i < NH; i++) { int v = a[i]; x[j * NH + i] = v < 0 ? 0 : v > QA ? QA : v; } }
-  i32 out = n->b2[bk];
-  for (int k = 0; k < NL2; k++) {
-    const i16 *w = n->l1[bk][k]; i32 s = 0; for (int i = 0; i < 2 * NH; i++) s += (i32)x[i] * w[i];
-    s = (s + n->b1[bk][k]) >> 8; s = s < 0 ? 0 : s > QA ? QA : s; out += s * n->l2[bk][k];
+  for (int k = 0; k < NL2; k++) { const i16 *w = n->l1[bk][k]; i32 s = n->b1[bk][k]; for (int i = 0; i < 2 * NH; i++) s += (i32)x[i] * w[i]; h[k] = s; }
+#else
+  const signed char *w = n->l1q[bk][0];
+#ifdef __wasm__
+  v128_t s0 = wasm_i32x4_splat(0), s1 = s0, z = s0;
+  for (int j = 0; j < 2; j++) {
+    const i16 *a = e->acc[ply][p->side ^ j];
+    for (int i = 0; i < NH; i += 16, w += 128) {
+      v128_t v = wasm_i8x16_max(wasm_i8x16_narrow_i16x8(wasm_i16x8_shr(wasm_v128_load(a + i), 1), wasm_i16x8_shr(wasm_v128_load(a + i + 8), 1)), z);
+#define QUAD(l) { v128_t t = wasm_i32x4_shuffle(v, v, l, l, l, l); s0 = DOT4(s0, wasm_v128_load(w + 32 * l), t); s1 = DOT4(s1, wasm_v128_load(w + 32 * l + 16), t); }
+      QUAD(0) QUAD(1) QUAD(2) QUAD(3)
+    }
   }
+  wasm_v128_store(h, s0); wasm_v128_store(h + 4, s1);
+#else
+  __m256i s = _mm256_setzero_si256(), one = _mm256_set1_epi16(1);
+  for (int j = 0; j < 2; j++) {
+    const i16 *a = e->acc[ply][p->side ^ j];
+    for (int i = 0; i < NH; i += 16, w += 128) {
+      __m256i y = _mm256_srai_epi16(_mm256_loadu_si256((const __m256i *)(a + i)), 1);
+      __m128i v = _mm_max_epi8(_mm_packs_epi16(_mm256_castsi256_si128(y), _mm256_extracti128_si256(y, 1)), _mm_setzero_si128()); i32 t[4] __attribute__((aligned(16))); _mm_store_si128((__m128i *)t, v);
+      for (int l = 0; l < 4; l++) s = _mm256_add_epi32(s, _mm256_madd_epi16(_mm256_maddubs_epi16(_mm256_set1_epi32(t[l]), _mm256_load_si256((const __m256i *)(w + 32 * l))), one));
+    }
+  }
+  _mm256_store_si256((__m256i *)h, s);
+#endif
+  for (int k = 0; k < NL2; k++) h[k] = 2 * h[k] + n->b1[bk][k];
+#endif
+  for (int k = 0; k < NL2; k++) { i32 s = h[k] >> 8; s = s < 0 ? 0 : s > QA ? QA : s; out += s * n->l2[bk][k]; }
   return (int)(((long long)out * 42) >> 16); // logit*42: 100 = uma pedra na escala antiga
 }
-
-// ---------- busca ----------
-static inline int ev(Engine *e, int ply) { int v = e->net ? nn_eval(e, ply) : hc_eval(&e->pos[ply]); return v > 20000 ? 20000 : v < -20000 ? -20000 : v; }
+static inline int ev(Engine *e, int ply) {
+  const Pos *p = &e->pos[ply]; if (!e->net) { int v = hc_eval(p); return v > 20000 ? 20000 : v < -20000 ? -20000 : v; }
+  u64 key = p->key ^ KCX[p->kc]; u32 i = (u32)key & (EC - 1), k = (u32)(key >> 32) | 1; if (e->ec[i].k == k) return e->ec[i].v;
+  int v = nn_eval(e, ply); v = v > 20000 ? 20000 : v < -20000 ? -20000 : v; e->ec[i].k = k; e->ec[i].v = v; return v;
+}
 static inline uint16_t mk(const Move *m) { return (uint16_t)(m->from | m->to << 5 | (((m->cap * 0x9E3779B1u) >> 26) << 10)); }
 static int rep(Engine *e, int ply) {
   const Pos *p = &e->pos[ply]; if (p->kc < 4) return 0;
@@ -207,7 +273,7 @@ static int learn_probe(Engine *e, u64 k) { for (int j = 0; j < 4; j++) { u32 i =
 static inline void upd(i16 *h, int b) { int v = *h; v += b - v * (b < 0 ? -b : b) / 16384; *h = v; }
 
 static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, int cut) {
-  if ((++e->nodes & 1023) == 0) { if ((e->deadline && now_ms() >= e->deadline) || (e->nodeLimit && e->nodes >= e->nodeLimit)) e->stop = 1; }
+  if ((++e->nodes & 1023) == 0) { if ((e->deadline && now_ms() >= e->deadline) || (e->nodeLimit && e->nodes >= e->nodeLimit) || (e->stopw && *e->stopw != e->stopgen)) e->stop = 1; }
   if (e->stop) return 0;
   if (ply > e->selDepth) e->selDepth = ply;
   const Pos *p = &e->pos[ply]; const int *P = e->par;
@@ -344,7 +410,7 @@ void start_search(Engine *e, double ms, u64 nodes, int maxDepth, int k, int nn) 
   Move *mv = e->mv[MAXPLY]; e->n = e->nAll = gen(&e->pos[0], mv); e->force = 0;
   if (nn > 1 && e->n > 1) { int w = 0; for (int i = 0; i < e->n; i++) if (i % nn == k) mv[w++] = mv[i]; e->n = w; if (w == 1) e->force = 1; }
   if (e->lmrA != e->par[P_LMR_A] || e->lmrB != e->par[P_LMR_B]) lmr_table(e, e->lmrA = e->par[P_LMR_A], e->lmrB = e->par[P_LMR_B]);
-  e->maxDepth = maxDepth > 100 ? 100 : maxDepth; e->depth = 1; e->done = 0; e->score = 0; e->active = e->n > 0 && (e->n > 1 || e->force);
+  e->maxDepth = maxDepth > 100 ? 100 : maxDepth; e->depth = 1; e->done = 0; e->score = 0; e->active = e->n > 0 && (e->n > 1 || e->force); e->eff = e->stable = e->lastKey = e->prevScore = e->drop = 0;
 }
 static void front(Engine *e, int b) { if (b <= 0) return; Move *mv = e->mv[MAXPLY]; Move t = mv[b]; int s = e->rsc[b]; for (int j = b; j > 0; j--) { mv[j] = mv[j - 1]; e->rsc[j] = e->rsc[j - 1]; } mv[0] = t; e->rsc[0] = s; }
 int step_search(Engine *e, double slice) {
@@ -353,18 +419,18 @@ int step_search(Engine *e, double slice) {
   e->deadline = dl; e->stop = 0; Move *mv = e->mv[MAXPLY]; const Pos *p = &e->pos[0];
   while (e->depth <= e->maxDepth) {
     int d = e->depth, w = e->par[P_ASP] && d >= 5 && e->score < MATE_TH && e->score > -MATE_TH ? e->par[P_ASP] : 0;
-    int lo = w ? e->score - w : -INF_, hi = w ? e->score + w : INF_, bi, a;
+    int lo = w ? e->score - w : -INF_, hi = w ? e->score + w : INF_, bi, a; u64 it0, bn;
     for (;;) {
-      a = lo; bi = -1; int best = -INF_;
+      a = lo; bi = -1; int best = -INF_; it0 = e->nodes; bn = 0;
       for (int i = 0; i < e->n; i++) {
-        make(p, &mv[i], &e->pos[1]); e->accOk[1] = 0; e->hk[e->hp++] = e->pos[1].key; e->prevTo[1] = mv[i].to; e->excl[1] = 0;
+        u64 n0 = e->nodes; make(p, &mv[i], &e->pos[1]); e->accOk[1] = 0; e->hk[e->hp++] = e->pos[1].key; e->prevTo[1] = mv[i].to; e->excl[1] = 0;
         int v;
         if (i == 0) v = -search(e, -hi, -a, d - 1, 1, 1, 0);
         else { v = -search(e, -a - 1, -a, d - 1, 1, 0, 1); if (v > a && !e->stop) v = -search(e, -hi, -a, d - 1, 1, 1, 0); }
         e->hp--;
         if (e->stop) break;
         e->rsc[i] = v; if (v > best) best = v;
-        if (v > a) { a = v; bi = i; if (v >= hi) break; }
+        if (v > a) { a = v; bi = i; bn = e->nodes - n0; if (v >= hi) break; }
       }
       if (e->stop) break;
       if (bi < 0) { lo = -INF_; if (!w) { a = best; bi = 0; break; } continue; }   // falhou para baixo
@@ -372,7 +438,12 @@ int step_search(Engine *e, double slice) {
       break;
     }
     if (e->stop) { if (bi > 0 && e->done) { front(e, bi); e->score = a; } break; }
-    front(e, bi); e->score = a; e->done = d; e->depth++;
+    front(e, bi); e->drop = e->done ? e->score - a : 0; e->score = a; e->done = d; e->depth++;
+    { int k = mk(&mv[0]) + 1; e->stable = k == e->lastKey ? e->stable + 1 : 0; e->lastKey = k; u64 it = e->nodes - it0; e->eff = it ? (int)(bn * 100 / it) : 0; }
+    if (e->par[P_TM] && d >= 14 && e->drop <= 15 && ((e->stable >= e->par[P_TM] && e->nodes >= (u64)e->par[P_TMN] * 1000) || (e->par[P_TM2] && e->stable >= 2 && e->nodes >= (u64)e->par[P_TM2] * 1000))) e->depth = e->maxDepth + 1; // lance confirmado
+#ifdef __wasm__
+    js_iter();
+#endif
     if ((a > MATE_TH && d > WIN - a + 2) || (a < -MATE_TH && d > WIN + a + 2)) e->depth = e->maxDepth + 1;
   }
   int fin = e->depth > e->maxDepth || (e->tEnd && now_ms() >= e->tEnd) || (e->nodeLimit && e->nodes >= e->nodeLimit);

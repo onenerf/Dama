@@ -7,13 +7,16 @@ typedef struct { Engine E; i32 io[64]; } T;
 static Net N; static u64 LK[65536 + 4]; static i16 LS[65536 + 4]; static u8 LD[65536 + 4]; static int lcount, useNet; static TTB *TB; static u32 TM;
 static void *alloc(u32 n) { if (!top) top = ((u32)&__heap_base + 63) & ~63u; u32 p = top, nt = (top + n + 63) & ~63u, need = (nt + 65535) >> 16, have = __builtin_wasm_memory_size(0); if (need > have && __builtin_wasm_memory_grow(0, need - have) == (__SIZE_TYPE__)-1) return 0; top = nt; return (void *)p; }
 X(w_net) void *w_net(void) { return &N; }
-X(w_netsize) int w_netsize(void) { return sizeof(Net); }
+X(w_netsize) int w_netsize(void) { return offsetof(Net, b2) + sizeof N.b2; }
 X(w_init) int w_init(int bits, int un) { // uma vez por memória
   dama_init(); useNet = un; for (; bits >= 10; bits--) { TB = alloc(sizeof(TTB) << bits); if (TB) break; }
   if (!TB) return 0; TM = (1u << bits) - 1; return bits;
 }
 X(w_stack) u32 w_stack(u32 n) { u32 p = (u32)alloc(n); return p ? p + n : 0; }
-X(w_thread) T *w_thread(void) { T *t = alloc(sizeof(T)); if (!t) return 0; eng_defaults(&t->E); t->E.net = useNet ? &N : 0; t->E.lk = LK; t->E.ls = LS; t->E.ld = LD; t->E.tt = TB; t->E.ttMask = TM; return t; }
+X(w_thread) T *w_thread(void) { static int prep; if (useNet && !prep) { net_prepare(&N); prep = 1; } T *t = alloc(sizeof(T)); if (!t) return 0; eng_defaults(&t->E); t->E.net = useNet ? &N : 0; t->E.lk = LK; t->E.ls = LS; t->E.ld = LD; t->E.tt = TB; t->E.ttMask = TM; return t; }
+static volatile i32 STOPW; // muda quando a tela pede para parar (memória compartilhada)
+X(w_stopw) volatile i32 *w_stopw(void) { return &STOPW; }
+X(w_gen) void w_gen(T *t, i32 g) { t->E.stopw = &STOPW; t->E.stopgen = g; }
 X(w_io) i32 *w_io(T *t) { return t->io; }
 X(w_clear) void w_clear(T *t) { u64 *p = (u64 *)TB; for (u32 i = 0; i < (TM + 1) * 8; i++) p[i] = 0; Engine *e = &t->E; for (int s = 0; s < 2; s++) for (int a = 0; a < 32; a++) for (int b = 0; b < 32; b++) { e->hist[s][a][b] = 0; for (int c = 0; c < 32; c++) e->chist[s][a][b][c] = 0; } }
 X(w_par) void w_par(T *t, int i, int v) { if (i >= 0 && i < NPAR) t->E.par[i] = v; }
@@ -25,7 +28,7 @@ X(w_start) void w_start(T *t, double ms, double nodes, int maxd, int k, int n) {
 X(w_skip) void w_skip(T *t, int d) { if (t->E.active) t->E.depth += d; } // threads auxiliares começam em outra profundidade
 X(w_step) int w_step(T *t, double ms) { return step_search(&t->E, ms); }
 // io: 0 prof 1 prof. seletiva 2 nota 3 de 4 para 5 promove 6 capturadas(máscara) 7 nº de lances 8 lances nesta parte 9/10 chave 11/12 nós
-X(w_info) void w_info(T *t) { Engine *e = &t->E; i32 *io = t->io; const Move *m = &e->mv[MAXPLY][0]; u64 k = e->pos[0].key; io[0] = e->done; io[1] = e->selDepth; io[2] = e->score; io[3] = m->from; io[4] = m->to; io[5] = m->promo; io[6] = m->cap; io[7] = e->nAll; io[8] = e->n; io[9] = (u32)k; io[10] = k >> 32; io[11] = (u32)e->nodes; io[12] = e->nodes >> 32; }
+X(w_info) void w_info(T *t) { Engine *e = &t->E; i32 *io = t->io; const Move *m = &e->mv[MAXPLY][0]; u64 k = e->pos[0].key; io[0] = e->done; io[1] = e->selDepth; io[2] = e->score; io[3] = m->from; io[4] = m->to; io[5] = m->promo; io[6] = m->cap; io[7] = e->nAll; io[8] = e->n; io[9] = (u32)k; io[10] = k >> 32; io[11] = (u32)e->nodes; io[12] = e->nodes >> 32; io[13] = e->stable; io[14] = e->drop; io[15] = e->eff; }
 X(w_eval) int w_eval(T *t) { t->E.accOk[0] = 0; return t->E.net ? nn_eval(&t->E, 0) : hc_eval(&t->E.pos[0]); }
 X(w_perft) double w_perft(T *t, int d) { return (double)perft(&t->E.pos[0], d); }
 X(w_lclear) void w_lclear(void) { for (int i = 0; i < 65540; i++) LD[i] = 0; lcount = 0; }

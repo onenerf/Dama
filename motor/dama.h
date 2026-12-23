@@ -2,6 +2,7 @@
 // Casas 0..31 (linha*4 + coluna/2), linha 0 = base das pretas. Lado 0 = pretas, 1 = vermelhas.
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
 typedef uint32_t u32; typedef uint64_t u64; typedef uint8_t u8; typedef int16_t i16; typedef int32_t i32;
 
 enum { WIN = 30000, MATE_TH = 29000, INF_ = 32000, MAXPLY = 128, MAXMOVES = 128, KING_RULE = 20, MAX_GAME = 200 };
@@ -23,9 +24,12 @@ typedef struct {
   i16 ft[NIN][NH]; i16 fb[NH];           // 1ª camada (escala QA)
   i16 l1[NB][NL2][2 * NH]; i32 b1[NB][NL2]; // 2ª camada (escala QB; viés QA*QB)
   i16 l2[NB][NL2]; i32 b2[NB];            // saída (logit, escala QA*QB)
+  _Alignas(64) signed char l1q[NB][NH / 2][4 * NL2]; i16 fb1[NH]; // derivados por net_prepare: l1 em 8 bits e em grupos de 4; não vão no arquivo
 } Net;
+#define NET_FILE offsetof(Net, l1q)
+enum { EC = 1 << 14 }; // cache de avaliações por thread
 
-enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, NPAR };
+enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
 
 typedef struct Engine {
   Pos pos[MAXPLY + 2];
@@ -44,8 +48,11 @@ typedef struct Engine {
   u64 nodes, nodeLimit; int stop, selDepth; double deadline;
   // raiz
   int n, nAll, depth, maxDepth, score, done, active, force; double t0, tEnd; int rsc[MAXMOVES];
+  int eff, stable, lastKey, prevScore, drop; // confiança: % dos nós no melhor lance, iterações seguidas sem trocar, queda da nota
+  volatile i32 *stopw; i32 stopgen; // parada imediata pedida por outra thread
   // memória aprendida
   u64 *lk; i16 *ls; u8 *ld; int lcount;
+  struct { u32 k; i32 v; } ec[EC];
 } Engine;
 
 void dama_init(void);
@@ -58,6 +65,7 @@ u64 pos_key(const Pos *p);
 int points(const Pos *p);              // +1 lado a jogar vence por pontos, -1 perde, 0 empate
 int hc_eval(const Pos *p);             // avaliação manual antiga (idêntica à do motor em JS)
 int nn_eval(Engine *e, int ply);
+void net_prepare(Net *n);
 void start_search(Engine *e, double timeMs, u64 nodes, int maxDepth, int k, int n);
 int step_search(Engine *e, double sliceMs);
 void set_root(Engine *e, const Pos *p, int gply);

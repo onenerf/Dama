@@ -1,6 +1,6 @@
 # Relatório — Dama 8x8 com motor forte
 
-> **Motor atual: seção 11.** As seções 2, 3 e 7 descrevem o motor antigo em JavaScript, que hoje só cuida das regras no app e serve de plano B.
+> **Motor atual: seções 11 e 12.** As seções 2, 3 e 7 descrevem o motor antigo em JavaScript, que hoje só cuida das regras no app e serve de plano B.
 
 Entrega: `index.html` (app único, motor embutido, sem dependências). Código: `motor/` (motor atual em C → WebAssembly, rede neural e treinador), `engine.js` (regras e motor antigo, Node e navegador), `src/` (interface e worker), `build.js` (gera o `index.html`), `tests/`. Logs de todas as partidas de teste (lance a lance): `logs/*.jsonl`.
 
@@ -208,3 +208,27 @@ Lances de todas as partidas: `logs/novo_vs_antigo_50ms.jsonl` e `logs/novo_vs_an
 - Nada foi medido no Galaxy S25. A velocidade no celular é estimativa.
 - Não há Elo absoluto: não existe outro motor com exatamente estas regras para comparar.
 - O jogo não está resolvido: o motor novo ainda perde partidas (32 de 300 contra o antigo).
+
+## 12. "Pode jogar": resposta rápida — MEDIDO
+**No app:** a seta azul aparece logo após o lance das vermelhas e fica **verde com ✓** quando o lance está confirmado. Depois de verde ela não muda mais, e o motor usa o tempo restante para estudar a resposta das vermelhas.
+
+**Regra:** o mesmo lance em 1º por 4 níveis seguidos de profundidade, sem queda de nota (≤ 0,15 pedra), com um mínimo de posições vistas (ou profundidade 19+). Depois de 4 s bastam 2 níveis. Limite de 7 s para as posições difíceis.
+
+**Motor 1,7× mais rápido** (WebAssembly no Node, 1 núcleo: 1,8 → 3,0 milhões de posições/s): 2ª camada da rede em 8 bits com a instrução de produto escalar (relaxed SIMD), acumuladores atualizados numa passada só e cache de avaliações. `dama_sd.wasm` é a versão para navegadores sem essa instrução; dá exatamente os mesmos resultados (60 posições conferidas).
+
+**Torneios contra a versão publicada antes (seção 11), cores trocadas, 1 núcleo (`tests/match_ver.js`):**
+
+| Teste | Tempo médio por lance | Partidas | Elo (IC 95%) |
+|---|---|---|---|
+| Mesmo tempo fixo | 35 / 36 ms | 300 | **+51** (+22…+81) |
+| Modo rápido x tempo fixo de 125 ms | 69 / 108 ms | 200 | +12 (−16…+41) |
+| Modo rápido x tempo fixo de 300 ms | 76 / 250 ms | 200 | **−35** (−62…−8) |
+| Modo rápido com limite de 1/3 do tempo x 300 ms (versão descartada) | 58 / 252 ms | 200 | −51 (−81…−21) |
+
+- Leitura: no modo rápido o motor joga no nível da versão anterior gastando ~1/3 menos tempo, mas pensar 3,3× mais ainda rende um pouco mais. No celular o tempo é ~40× maior que no torneio; a diferença deve ser menor (ESTIMATIVA).
+- Parar pela regra x parar com nº fixo de nós: +58 (+28…+89) em 200 partidas, com 294 mil x 223 mil nós por lance. Contra pensar sempre até 1 milhão de nós: −28 (−56…0) com 2,9× menos nós.
+- Registros: `logs/rapido_vs_publicado_40ms.jsonl`, `logs/modo_rapido_vs_publicado_125ms.jsonl`, `logs/modo_rapido_vs_publicado_300ms.jsonl`. O registro da versão descartada foi sobrescrito.
+
+**Tempo até o verde no app** (`tests/ui_ready.js`, Chromium no computador, vermelhas ao acaso): 2 núcleos juntos, média 0,48 s, pior 1,07 s (14 lances); página sem memória compartilhada, média 2,04 s, pior 4,96 s (10 lances). Contra um adversário forte as posições são mais difíceis e deve demorar mais.
+
+**Testados e rejeitados** (500 partidas cada, 60 mil nós): ProbCut −3, sem histórico de resposta −8, futilidade reversa mais funda +2, LMR mais forte +13 e margem singular menor +10; os dois últimos juntos, em 800 partidas: +5 (−12…+22).
