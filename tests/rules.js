@@ -33,12 +33,34 @@ ms = e.legalMoves();
 ok(ms.length === 1 && D.moveStr(ms[0]) === 'e5xg7', 'pedra vermelha captura para trás: ' + strs(ms).join(' '));
 
 console.log('3/4. Promoção no meio da captura: parar OU continuar como dama');
+// com continuação disponível, a maioria obriga a continuar como dama
 pos({ b6: 1, c7: -1, f6: -1 }, 1);
 ms = e.legalMoves();
+ok(!strs(ms).includes('b6xd8(D)') && ms.length > 0 && ms.every(m => m.caps.length === 2 && m.promo), 'pode continuar: tem que continuar como dama (maioria): ' + strs(ms).join(' '));
+// sem continuação: para e vira dama
+pos({ b6: 1, c7: -1, h2: -1 }, 1);
+ms = e.legalMoves();
 ok(strs(ms).includes('b6xd8(D)'), 'pedra promove e para: ' + strs(ms).join(' '));
-ok(ms.some(m => m.caps.length === 2 && m.promo), 'pedra promove e continua capturando como dama');
 e.playMove(ms.find(m => m.caps.length === 1));
-ok(e.board[S('d8')] === 2 && e.board[S('c7')] === 0 && e.board[S('f6')] === -1, 'após parar: virou dama em d8');
+ok(e.board[S('d8')] === 2 && e.board[S('c7')] === 0, 'após parar: virou dama em d8');
+
+console.log('4b. Lei da maioria: capturar o maior número de peças é obrigatório');
+// pedra c3 pode comer 1 (d4) ou pedra a3 pode comer 2 (b4, d6): só a de 2 vale
+pos({ c3: 1, d4: -1, a3: 1, b4: -1, d6: -1 }, 1);
+ms = e.legalMoves();
+ok(ms.length === 3 && ms.every(m => m.caps.length === 2), 'entre 1 e 2 peças, obrigatório comer 2 (c3xe5 sozinho não vale): ' + strs(ms).join(' '));
+// promoção com 1 peça perde para captura de 2 com outra pedra
+pos({ b6: 1, c7: -1, a3: 1, b4: -1, d6: -1 }, 1);
+ms = e.legalMoves();
+ok(ms.length === 1 && D.moveStr(ms[0]) === 'a3xc5xe7', 'virar dama comendo 1 não vale se outra come 2: ' + strs(ms).join(' '));
+// dama: 1 peça x 2 peças
+pos({ a1: 2, c3: -1, h2: 1, g3: -1, e5: -1 }, 1);
+ms = e.legalMoves();
+ok(ms.length > 0 && ms.every(m => m.caps.length === 2), 'dama/pedra: só capturas de 2: ' + strs(ms).join(' '));
+// empate no número: escolha livre
+pos({ c3: 1, d4: -1, g3: 1, f4: -1 }, 1);
+ms = e.legalMoves();
+ok(ms.length === 2, 'mesmo número de peças: escolha livre entre as duas: ' + strs(ms).join(' '));
 
 console.log('5. Dama não para no meio');
 pos({ a1: 2, c3: -1, e3: -1 }, 1);

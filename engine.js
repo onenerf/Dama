@@ -112,6 +112,7 @@
     const lK1 = new Int32Array(L_SIZE), lK2 = new Int32Array(L_SIZE), lSc = new Int16Array(L_SIZE), lDp = new Int8Array(L_SIZE), lMv = new Int32Array(L_SIZE);
     let lCount = 0;
     const USE_LEARN = opts.learn !== false;
+    const MAJORITY = opts.majority !== false; // regra: capturar o maior número de peças é obrigatório
     const ADV_EVAL = opts.advEval !== false, ADV_BASE = opts.advBase || 0; // avaliação conhece o desempate pela pedra mais avançada
     function learnAdd(k1, k2, sc, dp, mv) {
       if (dp <= 0) return false;
@@ -250,6 +251,18 @@
           kingCap(sq, 0);
           b[sq] = p;
         }
+      }
+      if (gCount > 1 && MAJORITY) { // lei da maioria: só valem as capturas com o maior número de peças
+        let mx = 0;
+        for (let j = 0; j < gCount; j++) { const c = MV[gBase + j * STRIDE + F_NC]; if (c > mx) mx = c; }
+        let w = 0;
+        for (let j = 0; j < gCount; j++) {
+          const o = gBase + j * STRIDE;
+          if (MV[o + F_NC] !== mx) continue;
+          if (w !== j) { const o2 = gBase + w * STRIDE; for (let f = 0; f < STRIDE; f++) MV[o2 + f] = MV[o + f]; }
+          w++;
+        }
+        gCount = w;
       }
       if (gCount === 0) {
         const promoRow = side > 0 ? 7 : 0;

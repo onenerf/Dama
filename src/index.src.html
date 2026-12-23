@@ -185,10 +185,10 @@ function fallbackBackend(onMsg) {
 
 // ---------- memória de aprendizado (fica no aparelho, entre partidas) ----------
 // Cada entrada: [chave1, chave2, nota, profundidade, lance]. O motor consulta essa memória em toda a busca.
-// v2: regra da pedra mais avançada mudou notas de finais; a memória v1 é descartada
-const MEM_KEY = 'dama.memoria.v2', MEM_MAX = 40000, LEARN_MS = 1500;
+// v3: lei da maioria (v2) e pedra mais avançada (v1) mudaram as notas; memórias antigas são descartadas
+const MEM_KEY = 'dama.memoria.v3', MEM_MAX = 40000, LEARN_MS = 1500;
 const mem = new Map();
-try { localStorage.removeItem('dama.memoria.v1'); } catch (e) {}
+try { localStorage.removeItem('dama.memoria.v1'); localStorage.removeItem('dama.memoria.v2'); } catch (e) {}
 (() => { try { const a = JSON.parse(localStorage.getItem(MEM_KEY) || '[]'); for (let i = 0; i + 4 < a.length; i += 5) mem.set(a[i] + ',' + a[i + 1], a.slice(i, i + 5)); } catch (e) {} })();
 // memória de fábrica: aberturas analisadas a fundo no computador (não substitui entradas mais profundas)
 const MEM_SEED = /*__SEED__*/[];

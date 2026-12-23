@@ -8,12 +8,13 @@ Ambiente de teste: Xeon 2,1 GHz, 4 vCPU, Node 22, Chromium (Playwright). **Nada 
 
 | Teste | Resultado |
 |---|---|
-| Perft da posição inicial (1–6) | 7, 49, 302, 1469, 7482, 37986 ✅ (perft 7 = 190146) |
+| Perft da posição inicial com a lei da maioria (1–8) | 7, 49, 302, 1469, 7473, 37628, 187302, 907833 ✅, iguais a um gerador de referência independente (`tests/perft_ref.js`) e em 6000 posições aleatórias com damas. Com a regra antiga (captura livre) eram 7, 49, 302, 1469, 7482, 37986 |
 | Dama 2 e 3 capturas em zigue-zague | ✅ |
 | Dama captura 4 passando pela casa de origem (f4xc7xa5xd2xh6) | ✅ |
 | Pedra faz anel de 4 capturas e volta à origem | ✅ |
 | Pedra captura para trás (pretas e vermelhas) | ✅ |
-| Pedra promove e para / promove e continua como dama (as 2 opções geradas) | ✅ |
+| Pedra promove e para / promove e continua como dama (parar só vale se não der para continuar, pela maioria) | ✅ |
+| Lei da maioria: obrigatório capturar o maior número de peças, inclusive contra uma captura que promove; empate no número = escolha livre | ✅ |
 | Dama não para no meio; só pousos que continuam | ✅ |
 | Peça capturada não é saltada 2× e bloqueia até o fim do lance | ✅ |
 | Captura obrigatória | ✅ |
@@ -23,7 +24,7 @@ Ambiente de teste: Xeon 2,1 GHz, 4 vCPU, Node 22, Chromium (Playwright). **Nada 
 | Repetição tripla e 20 lances só de dama encerram por pontos | ✅ |
 | 300 partidas aleatórias: 80 102 lances validados, desfazer/refazer, hash incremental | 0 erros ✅ |
 
-Total: 23/23 (`node tests/rules.js`, `node tests/perft.js`).
+Total: 34/34 (`node tests/rules.js`, `node tests/perft.js`).
 
 Convenções que eu escolhi (o texto não especificava):
 - "20 lances só de dama" e "teto de 200 lances" contam **meios-lances** (cada jogada de cada lado conta 1).
@@ -145,3 +146,16 @@ NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
   - Medido em finais dama+pedra × dama+pedra, posições aleatórias, cores trocadas, 100 ms/lance (`tests/adv_endgame.js`), com o termo contra sem: **+232 =191 −177 em 600 partidas, 54,6%, ≈ +32 Elo (IC +10…+55)**. Mantido.
   - Variante mais forte (termo ativo também antes do contador): +102 =98 −100 contra o termo normal, sem ganho, rejeitada.
 - **Memória do app:** a memória aprendida antes da regra (v1) é descartada, porque podia ter notas erradas nesses finais. A memória de fábrica continua.
+
+## 10. Lei da maioria — MEDIDO
+- **Regra nova, pedida depois:** o texto original dizia "escolha livre de captura". Agora é obrigatório capturar o maior número de peças.
+  - Vale também quando a captura menor faria a pedra virar dama.
+  - Com o mesmo número de peças, a escolha é livre.
+- **Testes:**
+  - Perft muda a partir da profundidade 5 (7473, 37628, 187302, 907833). O motor bate com um gerador independente, escrito do zero, até a profundidade 8 e em 6000 posições aleatórias.
+  - Regras: 34/34.
+- **Por que a partida de 23/12 foi perdida:** o motor ainda usava a regra antiga.
+  - No lance 48 ele sugeriu comer 1 peça (e5xg7), com vitória calculada. Pela maioria, o certo era comer 2 (a3xc5xe3), e aí as vermelhas comem 3.
+  - Reanalisando com a regra nova (`tests/review.js`, 5 s por posição), as pretas já estavam piorando nos lances 40–46. Os planos do motor contavam com escolhas de captura que a maioria não permite.
+- **Memórias:** a memória aprendida no aparelho é descartada (v3). A memória de fábrica foi recalculada com a regra nova.
+- **Limite:** os pesos da avaliação (Texel) foram ajustados com partidas da regra antiga. A busca usa a regra nova corretamente, mas reajustar os pesos para a maioria pode render mais força; isso não foi medido.

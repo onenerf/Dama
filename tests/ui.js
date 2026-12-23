@@ -58,20 +58,25 @@ const path = require('path');
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ c3: 1, d4: -1, h8: -2, a1: 1 }));
   await page.waitForTimeout(600);
   ok(await arrowCount() === 1, 'lance único: seta imediata');
-  // promoção no meio da captura: parar (tocar a dama) ou continuar
+  // promoção no meio da captura: com continuação, a maioria obriga a continuar como dama
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ b6: 1, c7: -1, f6: -1, a1: 1, h4: -1 }));
   await page.waitForTimeout(200);
   await tap(S('b6')); await tap(S('d8'));
   await page.waitForTimeout(100);
-  ok(await page.evaluate(() => window.__dama.rules.side) === 1, 'captura com promoção espera decisão (parar ou continuar)');
+  ok(await page.evaluate(() => window.__dama.rules.side) === 1, 'promoção com continuação: o lance ainda não terminou');
   await shot('ui_promo');
   await tap(S('d8'));
   await page.waitForTimeout(100);
-  ok(await page.evaluate(() => window.__dama.rules.side === -1 && window.__dama.rules.board[59] === 2 && window.__dama.rules.board[45] === -1), 'tocar na dama = parar e promover');
-  await page.click('#btnUndo'); await page.waitForTimeout(100);
-  await tap(S('b6')); await tap(S('d8')); await tap(S('g5'));
+  ok(await page.evaluate(() => window.__dama.rules.side) === 1, 'tocar na dama não encerra (parar não é permitido: maioria)');
+  await tap(S('g5'));
   await page.waitForTimeout(100);
-  ok(await page.evaluate(() => window.__dama.rules.board[38] === 2 && window.__dama.rules.board[45] === 0 && window.__dama.rules.board[50] === 0), 'continuar capturando como dama (casa a casa)');
+  ok(await page.evaluate(() => window.__dama.rules.board[38] === 2 && window.__dama.rules.board[45] === 0 && window.__dama.rules.board[50] === 0), 'continua capturando como dama (casa a casa)');
+  // sem continuação: para e vira dama
+  await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ b6: 1, c7: -1, h2: -1, a1: 1, h4: -1 }));
+  await page.waitForTimeout(200);
+  await tap(S('b6')); await tap(S('d8'));
+  await page.waitForTimeout(100);
+  ok(await page.evaluate(() => window.__dama.rules.side === -1 && window.__dama.rules.board[59] === 2), 'sem continuação: para e vira dama');
   // dama: captura múltipla com seta contínua
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ f4: 2, d6: -1, b6: -1, b4: -1, g5: -1, h8: -1 }));
   await page.waitForTimeout(1500);
