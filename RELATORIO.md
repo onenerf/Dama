@@ -289,9 +289,9 @@ Lances de todas as partidas: `logs/novo_vs_antigo_50ms.jsonl` e `logs/novo_vs_an
 | Com tabela x sem | 40 mil nós | 1000 | **+19** (+9…+30) |
 | Tabela de 5 peças x 4 | 40 mil nós | 1000 | +2 (−9…+13), ficou de fora |
 | Versão completa x publicada, 386 aberturas diferentes | 80 ms iguais | 772 | +12 (−4…+29), **não prova** |
-| **Versão completa x publicada, cada uma com o seu "pode jogar"** | ritmo real: 5,6 x 2,3 milhões de nós por lance | 240 | **+41** (+22…+59) |
+| **Versão completa x publicada, cada uma com o seu "pode jogar"** | ritmo real: 5,6 x 2,2 milhões de nós por lance | 320 | **+45** (+29…+60) |
 
-O último teste (sem livro, aberturas ao acaso equilibradas) teve +93 =82 −65, em blocos de +44, +17 e +61. A maior parte do ganho vem de pensar mais em cada lance (~2,5 vezes o cálculo), não de um motor melhor no mesmo tempo.
+O último teste (sem livro, aberturas ao acaso equilibradas) teve +126 =109 −85, em blocos de 80: +44, +17, +61 e +57. Os três primeiros (240 partidas) foram fixados antes de começar; o quarto foi jogado depois de publicar, para completar o mínimo de 300. A maior parte do ganho vem de pensar mais em cada lance (~2,5 vezes o cálculo), não de um motor melhor no mesmo tempo.
 
 **Finais naturais de até 4 peças** (3000 posições, 5 mil nós por lance, contra adversário sem tabela): com a tabela ganhou 2736 de 2736 finais ganhos (sem ela, 2717) e perdeu 1 de 528 empatados (sem ela, 10).
 
