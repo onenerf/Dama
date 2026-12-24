@@ -1,6 +1,6 @@
 # Relatório — Dama 8x8 com motor forte
 
-> **Motor atual: seções 11 a 13.** As seções 2, 3 e 7 descrevem o motor antigo em JavaScript, que hoje só cuida das regras no app e serve de plano B.
+> **Motor atual: seções 11 a 15.** As seções 2, 3 e 7 descrevem o motor antigo em JavaScript, que hoje só cuida das regras no app e serve de plano B.
 
 Entrega: `index.html` (app único, motor embutido, sem dependências). Código: `motor/` (motor atual em C → WebAssembly, rede neural e treinador), `engine.js` (regras e motor antigo, Node e navegador), `src/` (interface e worker), `build.js` (gera o `index.html`), `tests/`. Logs de todas as partidas de teste (lance a lance): `logs/*.jsonl`.
 
@@ -275,3 +275,35 @@ Lances de todas as partidas: `logs/novo_vs_antigo_50ms.jsonl` e `logs/novo_vs_an
 - **Conferido:** gerador independente (perft 1–7 e 6000 posições ao acaso), motor em C x regras em JS (6863 posições) e toque na tela com as duas cores: 0 diferenças.
 - **Alcance:** em 4996 posições de partidas, a regra errada mudava os lances possíveis até 4 jogadas à frente em 21,7%. As medidas das seções anteriores foram feitas com a regra antiga.
 - **Memória:** as notas guardadas foram calculadas com a regra errada e deixaram de ser usadas (chave v5; as antigas ficam no aparelho, sem uso). O livro foi refeito com a regra certa.
+
+## 15. Tabela de finais e "pode jogar" mais rigoroso — MEDIDO
+**O que entrou:**
+- **Tabela de finais** (`motor/tb.c`, `motor/tbgen.c`, `motor/finais.bin`): resultado exato das 6,4 milhões de posições com até 4 peças, com a regra dos 20 lances de dama e os desempates. Ocupa 163 KB compactada dentro do app. Não considera repetição tripla e é ignorada nos últimos 50 lances antes do limite de 200.
+- **Livro grande refeito com a regra certa:** 3005 posições × 10 milhões de nós, 4528 entradas.
+- **"Pode jogar" mais rigoroso:** pede profundidade 24 (antes 20) ou 4 vezes mais nós. Posição já conhecida (livro, memória, estudada no tempo das vermelhas) continua imediata, e vitória provada também. Limite de 7 s igual.
+
+**Conferência da tabela:** gerada duas vezes com resultado idêntico; 0 diferenças nas 692 posições (de 1500 ao acaso) que a busca provou sozinha.
+
+| Teste | Condição | Partidas | Elo (IC 95%) |
+|---|---|---|---|
+| Com tabela x sem | 40 mil nós | 1000 | **+19** (+9…+30) |
+| Tabela de 5 peças x 4 | 40 mil nós | 1000 | +2 (−9…+13), ficou de fora |
+| Versão completa x publicada, 386 aberturas diferentes | 80 ms iguais | 772 | +12 (−4…+29), **não prova** |
+| **Versão completa x publicada, cada uma com o seu "pode jogar"** | ritmo real: 5,6 x 2,3 milhões de nós por lance | 240 | **+41** (+22…+59) |
+
+O último teste (sem livro, aberturas ao acaso equilibradas) teve +93 =82 −65, em blocos de +44, +17 e +61. A maior parte do ganho vem de pensar mais em cada lance (~2,5 vezes o cálculo), não de um motor melhor no mesmo tempo.
+
+**Finais naturais de até 4 peças** (3000 posições, 5 mil nós por lance, contra adversário sem tabela): com a tabela ganhou 2736 de 2736 finais ganhos (sem ela, 2717) e perdeu 1 de 528 empatados (sem ela, 10).
+
+**Partidas inteiras no app** (`tests/ui_partidas.js`, Chromium no computador, 2 núcleos; pretas seguem a seta verde):
+- Contra a versão publicada a 3 s por lance, com os 2 primeiros lances das vermelhas ao acaso: 12 partidas, **8 vitórias, 4 empates, 0 derrotas**.
+- Contra o mesmo motor novo a 6 s por lance, sem lance ao acaso: 8 partidas, **2 vitórias, 5 empates, 1 derrota**.
+- Tempo até o verde: média 0,66 a 0,83 s, 90% em até 3,6 s, pior 7,0 s.
+
+**A derrota:** posição igual até o lance 27 (12 a 14 peças). O lance certo só aparece na profundidade 26, com ~30 milhões de nós; antes disso o melhor lance trocou 2 vezes acima da profundidade 20. Próxima ideia a testar: insistir mais só quando o lance troca tarde ou a nota é negativa.
+
+**Rejeitados:**
+- Rede treinada só com 3 milhões de posições da regra nova: −6 (−24…+12). Com os dados antigos junto: 0 (−19…+18). A rede anterior continua.
+- Escolher, em final perdido, o lance "mais difícil" para o adversário: nenhuma diferença em 3456 finais perdidos.
+
+**Limites:** nada foi medido no celular. Não existe garantia de não perder: as partidas entre versões iguais ainda têm vencedor em boa parte das aberturas ao acaso.

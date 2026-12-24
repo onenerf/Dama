@@ -427,7 +427,7 @@ function checkReady(i) {
   else if (i.bestKey !== s.key) { s.key = i.bestKey; s.from = i.depth; }
   // memória compartilhada: vale a contagem do próprio núcleo mais fundo; dividida: a do conjunto
   const own = i.stable || 0, stable = backend.shared ? own : i.depth >= READY_KNOWN ? Math.max(own, i.depth - s.from) : i.depth - s.from, drop = backend.shared ? i.drop : s.drop;
-  if (i.nMoves === 1) return true;
+  if (i.nMoves === 1 || (i.score > D.MATE_TH && i.depth >= ARROW_MIN_DEPTH)) return true; // lance único ou vitória provada
   if (i.depth < ARROW_MIN_DEPTH || drop > READY_DROP) return false;
   if (stable >= READY_STABLE) return i.depth >= (s.known ? READY_KNOWN : READY_DEEP) || i.nodes >= READY_NODES * (n + 1) / 2;
   return stable >= 2 && performance.now() - st.turnStart >= READY_SOFT_MS;
