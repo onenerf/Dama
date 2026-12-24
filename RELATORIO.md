@@ -252,7 +252,7 @@ Lances de todas as partidas: `logs/novo_vs_antigo_50ms.jsonl` e `logs/novo_vs_an
 | Livro x memória de 402 posições, da posição inicial | 100 ms | 300 | **+28** (+5…+51) | entrou |
 | **Versão completa x versão publicada completa**, da posição inicial | 80 ms | 900 | **+28** (+13…+43) | publicada |
 
-O último teste teve +352 =268 −280, em três blocos de 300: +17 (−9…+44), +27 (−1…+55) e +40 (+15…+64). O primeiro bloco sozinho não provava ganho; os outros 600 jogos foram decididos antes de ver o resultado, e a conta usa todos. Lances em `logs/v13_completa_vs_v12_completa_80ms*.jsonl`.
+O último teste teve +352 =268 −280, em três blocos de 300: +17 (−9…+44), +27 (−1…+55) e +40 (+15…+64). O primeiro bloco sozinho não provava ganho; por isso joguei mais 600 (quantidade fixada antes de começá-los) e a conta usa todos os 900. Como a decisão de continuar veio depois de ver o primeiro bloco, o intervalo é um pouco otimista. Lances em `logs/v13_completa_vs_v12_completa_80ms*.jsonl`.
 
 **Aprendizado com o livro** (`tests/learn_livro.js todas`, 49 aberturas, 98 partidas por ciclo): 45,4% → 69,9% → 80,1% → 80,1%.
 
