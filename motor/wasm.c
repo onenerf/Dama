@@ -7,10 +7,10 @@ extern u8 __heap_base; static u32 top;
 typedef struct { Engine E; i32 io[64]; } T;
 static Net N; static u64 LK[65536 + 4]; static i16 LS[65536 + 4]; static u8 LD[65536 + 4]; static int lcount, useNet; static TTB *TB; static u32 TM;
 static void *alloc(u32 n) { if (!top) top = ((u32)&__heap_base + 63) & ~63u; u32 p = top, nt = (top + n + 63) & ~63u, need = (nt + 65535) >> 16, have = __builtin_wasm_memory_size(0); if (need > have && __builtin_wasm_memory_grow(0, need - have) == (__SIZE_TYPE__)-1) return 0; top = nt; return (void *)p; }
-X(w_net) void *w_net(void) { return &N; }
-X(w_netsize) int w_netsize(void) { return offsetof(Net, b2) + sizeof N.b2; }
-X(w_init) int w_init(int bits, int un) { // uma vez por memória
-  dama_init(); useNet = un; for (; bits >= 10; bits--) { TB = alloc(sizeof(TTB) << bits); if (TB) break; }
+// rede: a tela copia o arquivo para w_netbuf(tamanho) e chama w_init(bits, tamanho); tamanho 0 = avaliação manual
+static u8 *NB_; X(w_netbuf) u8 *w_netbuf(u32 n) { return NB_ = alloc(n); }
+X(w_init) int w_init(int bits, u32 nl) { // uma vez por memória; 0 = sem memória, -1 = rede inválida
+  dama_init(); useNet = nl > 0; if (nl && !net_load(&N, NB_, nl)) return -1; for (; bits >= 10; bits--) { TB = alloc(sizeof(TTB) << bits); if (TB) break; }
   if (!TB) return 0; TM = (1u << bits) - 1; return bits;
 }
 // tabela de finais: a tela copia os dados para w_tbbuf e avisa com w_tbon (só então a busca passa a usá-la)
@@ -18,7 +18,7 @@ static u8 *TBB; X(w_tbsize) u32 w_tbsize(void) { tb_init(); return tb_bytes(); }
 X(w_tbbuf) u8 *w_tbbuf(void) { if (!TBB) TBB = alloc(tb_bytes()); return TBB; }
 X(w_tbon) void w_tbon(int on) { __atomic_store_n(&TBD, on ? TBB : 0, __ATOMIC_SEQ_CST); }
 X(w_stack) u32 w_stack(u32 n) { u32 p = (u32)alloc(n); return p ? p + n : 0; }
-X(w_thread) T *w_thread(void) { static int prep; if (useNet && !prep) { net_prepare(&N); prep = 1; } T *t = alloc(sizeof(T)); if (!t) return 0; eng_defaults(&t->E); t->E.net = useNet ? &N : 0; t->E.lk = LK; t->E.ls = LS; t->E.ld = LD; t->E.tt = TB; t->E.ttMask = TM; return t; }
+X(w_thread) T *w_thread(void) { T *t = alloc(sizeof(T)); if (!t) return 0; eng_defaults(&t->E); t->E.net = useNet ? &N : 0; t->E.lk = LK; t->E.ls = LS; t->E.ld = LD; t->E.tt = TB; t->E.ttMask = TM; return t; }
 static volatile i32 STOPW; // muda quando a tela pede para parar (memória compartilhada)
 X(w_stopw) volatile i32 *w_stopw(void) { return &STOPW; }
 X(w_gen) void w_gen(T *t, i32 g) { t->E.stopw = &STOPW; t->E.stopgen = g; }

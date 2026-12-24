@@ -13,7 +13,7 @@ static Engine *eng_new(int bits) {
   e->ttMask = (1u << bits) - 1; e->tt = aligned_alloc(64, sizeof(TTB) << bits); memset(e->tt, 0, sizeof(TTB) << bits); eng_defaults(e); return e;
 }
 static void eng_clear(Engine *e) { memset(e->tt, 0, sizeof(TTB) * (e->ttMask + 1ul)); memset(e->hist, 0, sizeof e->hist); memset(e->chist, 0, sizeof e->chist); memset(e->chist2, 0, sizeof e->chist2); memset(e->corr, 0, sizeof e->corr); }
-static Net *load_net(const char *f) { if (!f || !strcmp(f, "-")) return 0; Net *n = aligned_alloc(64, (sizeof(Net) + 63) & ~63ul); FILE *h = fopen(f, "rb"); if (!h || fread(n, 1, NET_FILE, h) < NET_FILE - 63) { fprintf(stderr, "rede %s inválida\n", f); exit(1); } fclose(h); net_prepare(n); return n; }
+static Net *load_net(const char *f) { if (!f || !strcmp(f, "-")) return 0; Net *n = aligned_alloc(64, (sizeof(Net) + 63) & ~63ul); FILE *h = fopen(f, "rb"); u8 *b = malloc(1 << 24); u32 l = h ? fread(b, 1, 1 << 24, h) : 0; if (!net_load(n, b, l)) { fprintf(stderr, "rede %s inválida\n", f); exit(1); } fclose(h); free(b); return n; }
 static void set_opts(Engine *e, const char *o) { // "RFP_D=6,RFP_M=60"
   char b[512]; strncpy(b, o ? o : "", 511); b[511] = 0;
   for (char *t = strtok(b, ","); t; t = strtok(0, ",")) { char *q = strchr(t, '='); if (!q) continue; *q = 0; int ok = 0; for (int i = 0; i < NPAR; i++) if (!strcmp(PN[i], t)) { e->par[i] = atoi(q + 1); ok = 1; } if (!ok) { fprintf(stderr, "opção %s?\n", t); exit(1); } }
@@ -36,6 +36,7 @@ static void *gen_thread(void *x) {
     int late = rn(&s) % 3 == 0 ? nOpen + rn(&s) % 40 : -1; // às vezes um lance ao acaso no meio, para variar as posições
     for (;; ply++) {
       memcpy(e->hk, hk, nk * 8); e->hp = nk; set_root(e, &p, ply); if (game_over(e, &w)) break;
+      if (TBD && !p.kc && __builtin_popcount(p.c[0] | p.c[1]) <= TB_MAX && !has_cap(&p, p.side)) { int v = tb_probe(&p); w = v == 1 ? 0 : (v == 2) == (p.side == 0) ? 1 : -1; break; } // resultado exato pela tabela de finais
       hk[nk++] = p.key; int n = gen(&p, m), pick;
       if (ply < nOpen || ply == late) pick = rn(&s) % n;
       else if (n == 1) pick = 0;

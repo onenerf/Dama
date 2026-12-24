@@ -34,6 +34,7 @@ static double lnx(double x) { double y = 0; while (x > 2.718281828) { x /= 2.718
 
 static void lmr_table(Engine *e, int a, int b) { for (int d = 0; d < 64; d++) for (int i = 0; i < 64; i++) e->lmr[d][i] = (d < 2 || i < 1) ? 0 : (int)(a / 100.0 * 1024 + lnx(d) * lnx(i) * 1024 * 100.0 / b); }
 static const int DR[4] = {1, 1, -1, -1}, DC[4] = {1, -1, 1, -1};
+static uint16_t T3[256], T3R[256]; // desenho de 8 casas em base 3 (e girado)
 void dama_init(void) {
   static volatile int ok; if (ok) return;
   for (int s = 0; s < 32; s++) {
@@ -47,6 +48,7 @@ void dama_init(void) {
     for (int t = 0; t < 32; t++) { int rt = t >> 2, ct = (t & 3) * 2 + (rt & 1), dc = ct > c ? ct - c : c - ct; if (rt > r && dc <= rt - r) CONEB[s] |= 1u << t; if (rt < r && dc <= r - rt) CONER[s] |= 1u << t; }
     BEHB[s] = SE(1u << s) | SW(1u << s); BEHR[s] = NE(1u << s) | NW(1u << s);
   }
+  for (int b = 0; b < 256; b++) { int v = 0, w = 0; for (int k = 0; k < 8; k++) { v = v * 3 + (b >> k & 1); w = w * 3 + (b >> (7 - k) & 1); } T3[b] = v; T3R[b] = w; }
   // mesmas chaves do motor em JS (memória aprendida compatível)
   static u32 Z1[320], Z2[320]; prs = 0x9E3779B9u;
   for (int i = 0; i < 320; i++) { Z1[i] = prng(); Z2[i] = prng(); }
@@ -172,11 +174,6 @@ int hc_eval(const Pos *p) {
 #if DIM_L != 8 && !defined(NN_REF)
 #define NN_REF
 #endif
-#ifdef NN_REF
-#define FB0(n) (n)->fb
-#else
-#define FB0(n) (n)->fb1
-#endif
 typedef i16 vblk __attribute__((vector_size(64), aligned(2), may_alias)); // 32 neurônios de uma vez (4 registradores no WebAssembly)
 // soma e subtrai todas as mudanças numa passada só: d = s + somas - subtrações
 static void acc_apply(i16 *restrict d, const i16 *s, const i16 *const *A, int na, const i16 *const *S, int ns) {
@@ -187,25 +184,43 @@ static void acc_apply(i16 *restrict d, const i16 *s, const i16 *const *A, int na
     *(vblk *)(d + i) = v;
   }
 }
+// blocos de 4 fileiras x 2 casas escuras: 8 casas, 3^8 desenhos de pedras (dama conta como vazio; ela já entra nas entradas simples)
+static const u8 TSH[NTL] = {0, 1, 2, 8, 9, 10, 16, 17, 18};
+static inline u32 tile(u32 x, int t) { u32 y = x >> TSH[t] & 0x3333; y = (y | y >> 2) & 0x0F0F; return (y | y >> 4) & 255; }
 static void acc_update(Engine *e, int ply) {
   int a = ply; while (a > 0 && !e->accOk[a]) a--;
   const Net *n = e->net; const Pos *q = &e->pos[ply]; static const Pos zero; const Pos *o = &e->pos[a]; const i16 *b0 = e->acc[a][0], *b1 = e->acc[a][1];
-  if (!e->accOk[a]) { b0 = b1 = FB0(n); o = &zero; }
+  int ck = ((q->c[0] & q->k) != 0) | ((q->c[1] & q->k) != 0) << 1;
+  if (!e->accOk[a] || (((o->c[0] & o->k) != 0) | ((o->c[1] & o->k) != 0) << 1) != ck) { b0 = b1 = n->fb1; o = &zero; } // mudou quem tem dama: refaz a soma
+  const i16 (*f0)[NH] = n->ft[ck], (*f1)[NH] = n->ft[(ck >> 1) | (ck & 1) << 1];
   u32 on[4] = {o->c[0] & ~o->k, o->c[0] & o->k, o->c[1] & ~o->k, o->c[1] & o->k}, nw[4] = {q->c[0] & ~q->k, q->c[0] & q->k, q->c[1] & ~q->k, q->c[1] & q->k};
-  const i16 *A[2][34], *S[2][34]; int na = 0, ns = 0;
+  const i16 *A[2][40], *S[2][40]; int n0 = 0, s0 = 0;
   for (int t = 0; t < 4; t++) {
-    for (u32 x = nw[t] & ~on[t]; x; x &= x - 1) { int c = CTZ(x); A[0][na] = n->ft[t * 32 + c]; A[1][na++] = n->ft[(t ^ 2) * 32 + 31 - c]; }
-    for (u32 x = on[t] & ~nw[t]; x; x &= x - 1) { int c = CTZ(x); S[0][ns] = n->ft[t * 32 + c]; S[1][ns++] = n->ft[(t ^ 2) * 32 + 31 - c]; }
+    for (u32 x = nw[t] & ~on[t]; x; x &= x - 1) { int c = CTZ(x); A[0][n0] = f0[t * 32 + c]; A[1][n0++] = f1[(t ^ 2) * 32 + 31 - c]; }
+    for (u32 x = on[t] & ~nw[t]; x; x &= x - 1) { int c = CTZ(x); S[0][s0] = f0[t * 32 + c]; S[1][s0++] = f1[(t ^ 2) * 32 + 31 - c]; }
   }
   int ko = o == &zero ? -1 : KCF(o->kc > 19 ? 19 : o->kc), kn = KCF(q->kc > 19 ? 19 : q->kc);
-  if (ko != kn) { A[0][na] = A[1][na] = n->ft[kn]; na++; if (ko >= 0) { S[0][ns] = S[1][ns] = n->ft[ko]; ns++; } }
-  acc_apply(e->acc[ply][0], b0, A[0], na, S[0], ns); acc_apply(e->acc[ply][1], b1, A[1], na, S[1], ns);
+  if (ko != kn) { A[0][n0] = f0[kn]; A[1][n0++] = f1[kn]; if (ko >= 0) { S[0][s0] = f0[ko]; S[1][s0++] = f1[ko]; } }
+  int n1 = n0, s1 = s0; u32 df = (on[0] ^ nw[0]) | (on[2] ^ nw[2]);
+  if (n->np && df) for (int t = 0; t < NTL; t++) if (df >> TSH[t] & 0x3333) {
+    u32 ob = tile(on[0], t), or = tile(on[2], t), nb = tile(nw[0], t), nr = tile(nw[2], t); int x;
+    if ((x = n->pi[t][T3[nb] + 2 * T3[nr]])) A[0][n0++] = n->pw[x]; if ((x = n->pi[t][T3[ob] + 2 * T3[or]])) S[0][s0++] = n->pw[x];
+    if ((x = n->pi[NTL - 1 - t][T3R[nr] + 2 * T3R[nb]])) A[1][n1++] = n->pw[x]; if ((x = n->pi[NTL - 1 - t][T3R[or] + 2 * T3R[ob]])) S[1][s1++] = n->pw[x];
+  }
+  acc_apply(e->acc[ply][0], b0, A[0], n0, S[0], s0); acc_apply(e->acc[ply][1], b1, A[1], n1, S[1], s1);
   e->accOk[ply] = 1;
 }
-// 2ª camada em 8 bits: ativação 0..127 (metade da escala) x peso -127..127; mesmo resultado em todos os processadores
-void net_prepare(Net *n) {
-  for (int b = 0; b < NB; b++) for (int i = 0; i < 2 * NH; i++) for (int k = 0; k < NL2; k++) { int w = n->l1[b][k][i]; n->l1q[b][i / 4][4 * k + i % 4] = w > 127 ? 127 : w < -127 ? -127 : w; }
+// arquivo: "DN2", NH, np; ft, fb (16 bits); l1 (8 bits); b1; l2; b2; número de cada desenho (16 bits: bloco*6561 + desenho); pesos dos desenhos (8 bits, escala QA/2)
+int net_load(Net *n, const u8 *b, u32 len) {
+  u32 hd[3]; if (len < 12) return 0; memcpy(hd, b, 12); if (hd[0] != 0x00324E44 || hd[1] != NH || hd[2] >= NPMAX) return 0;
+  u32 np = hd[2]; if (len != 12 + sizeof n->ft + sizeof n->fb + NB * NL2 * 2 * NH + sizeof n->b1 + sizeof n->l2 + sizeof n->b2 + np * (2 + NH)) return 0;
+  const u8 *p = b + 12; memcpy(n->ft, p, sizeof n->ft); p += sizeof n->ft; memcpy(n->fb, p, sizeof n->fb); p += sizeof n->fb;
   for (int i = 0; i < NH; i++) n->fb1[i] = n->fb[i] + 1; // +1: arredonda na divisão por 2
+  for (int g = 0; g < NB; g++) for (int k = 0; k < NL2; k++) for (int i = 0; i < 2 * NH; i++) n->l1q[g][i / 4][4 * k + i % 4] = (signed char)*p++;
+  memcpy(n->b1, p, sizeof n->b1); p += sizeof n->b1; memcpy(n->l2, p, sizeof n->l2); p += sizeof n->l2; memcpy(n->b2, p, sizeof n->b2); p += sizeof n->b2;
+  memset(n->pi, 0, sizeof n->pi); n->np = np; const u8 *w = p + 2 * np;
+  for (u32 j = 0; j < np; j++) { uint16_t id; memcpy(&id, p + 2 * j, 2); if (id >= NTL * NPS) return 0; n->pi[id / NPS][id % NPS] = j + 1; for (int i = 0; i < NH; i++) n->pw[j + 1][i] = 2 * (signed char)*w++; }
+  return 1;
 }
 #ifndef NN_REF
 #ifdef __wasm__
@@ -222,12 +237,13 @@ void net_prepare(Net *n) {
 int nn_eval(Engine *e, int ply) {
   if (!e->accOk[ply]) acc_update(e, ply);
   const Net *n = e->net; const Pos *p = &e->pos[ply];
-  int pc = POP(p->c[0] | p->c[1]), bk = (pc - 1) / 3; if (bk > NB - 1) bk = NB - 1; if (bk < 0) bk = 0;
+  int pc = POP(p->c[0] | p->c[1]), bk = (pc - 1) / 3; if (bk > 7) bk = 7; if (bk < 0) bk = 0;
+  bk += ((p->c[p->side] & p->k) != 0) * 8 + ((p->c[p->side ^ 1] & p->k) != 0) * 16;
   i32 out = n->b2[bk], h[NL2] __attribute__((aligned(32)));
-#ifdef NN_REF // conta de referência, em 16 bits
-  i16 x[2 * NH];
-  for (int j = 0; j < 2; j++) { const i16 *a = e->acc[ply][p->side ^ j]; for (int i = 0; i < NH; i++) { int v = a[i]; x[j * NH + i] = v < 0 ? 0 : v > QA ? QA : v; } }
-  for (int k = 0; k < NL2; k++) { const i16 *w = n->l1[bk][k]; i32 s = n->b1[bk][k]; for (int i = 0; i < 2 * NH; i++) s += (i32)x[i] * w[i]; h[k] = s; }
+#ifdef NN_REF // conta de referência, sem instruções especiais
+  int x[2 * NH];
+  for (int j = 0; j < 2; j++) { const i16 *a = e->acc[ply][p->side ^ j]; for (int i = 0; i < NH; i++) { int v = a[i] >> 1; x[j * NH + i] = v < 0 ? 0 : v > 127 ? 127 : v; } }
+  for (int k = 0; k < NL2; k++) { i32 s = 0; for (int i = 0; i < 2 * NH; i++) s += x[i] * n->l1q[bk][i / 4][4 * k + i % 4]; h[k] = 2 * s + n->b1[bk][k]; }
 #else
   const signed char *w = n->l1q[bk][0];
 #ifdef __wasm__

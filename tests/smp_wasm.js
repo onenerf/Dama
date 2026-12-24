@@ -9,7 +9,7 @@ if (!isMainThread) {
   parentPort.postMessage('ok');
 } else (async () => {
   const [, , nG = '40', ms = '150', ta = '3', tb = '3'] = process.argv, H = D.createEngine({ ttBits: 6 }), ops = JSON.parse(fs.readFileSync(path.join(__dirname, 'openings.json'), 'utf8'));
-  const mk = async (n, shared) => { let mem, th; if (shared) { mem = new WebAssembly.Memory({ initial: 128, maximum: 16384, shared: true }); th = W.setupShared(rd('dama_mt.wasm'), rd('rede.bin'), mem, 19, n); }
+  const mk = async (n, shared) => { let mem, th; if (shared) { mem = new WebAssembly.Memory({ initial: 384, maximum: 16384, shared: true }); th = W.setupShared(rd('dama_mt.wasm'), rd('rede.bin'), mem, 19, n); }
     const ws = []; for (let k = 0; k < n; k++) { const w = new Worker(__filename, { workerData: { k, n, shared: shared ? { memory: mem, sp: th[k].sp, t: th[k].t, k } : null } }); await new Promise(r => w.once('message', r)); ws.push(w); }
     const ask = m => Promise.all(ws.map(w => new Promise(r => { w.once('message', r); w.postMessage(m); })));
     return { ask, best: rs => { rs = rs.filter(r => r.best); return shared ? rs.reduce((a, b) => b.depth > a.depth ? b : a) : rs.reduce((a, b) => b.score > a.score ? b : a); }, end: () => ws.forEach(w => w.terminate()) }; };

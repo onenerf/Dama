@@ -156,7 +156,7 @@ function makeBackend(onMsg) {
   const hc = navigator.hardwareConcurrency || 2;
   // com memória compartilhada (app instalado / GitHub Pages) todos os núcleos pensam na mesma tabela; sem ela, cada worker fica com parte dos lances
   let memory = null; const nSh = Math.max(2, Math.min(5, hc - 2));
-  try { if (self.crossOriginIsolated && hc >= 4 && !self.DAMA_NO_SHARED) memory = new WebAssembly.Memory({ initial: 128, maximum: 2400, shared: true }); } catch (e) { memory = null; }
+  try { if (self.crossOriginIsolated && hc >= 4 && !self.DAMA_NO_SHARED) memory = new WebAssembly.Memory({ initial: 384, maximum: 3200, shared: true }); } catch (e) { memory = null; }
   const want = memory ? nSh : Math.max(1, Math.min(3, hc - 1));
   const src = $('engineSrc').textContent + '\n' + $('workerSrc').textContent + '\nworkerMain(self, self.Dama, 120);';
   const list = [], queue = [];

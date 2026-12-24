@@ -3,12 +3,17 @@
   function b64(s) { if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(s, 'base64')); const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < a.length; i++) a[i] = t.charCodeAt(i); return a; }
   async function inflate(u) { return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); }
   const env = () => ({ now: () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), iter() {} });
+  function loadNet(x, mem, net, ttBits) {
+    if (x.w_net) { // versões até a v12 (só nos torneios): rede de tamanho fixo
+      if (net && net.length !== x.w_netsize()) throw new Error('rede com tamanho errado'); if (net) new Uint8Array(mem.buffer).set(net, x.w_net()); const b = x.w_init(ttBits, net ? 1 : 0); if (!b) throw new Error('sem memória'); return b;
+    }
+    if (net) { const p = x.w_netbuf(net.length); if (!p) throw new Error('sem memória'); new Uint8Array(mem.buffer).set(net, p); }
+    const b = x.w_init(ttBits, net ? net.length : 0); if (b < 0) throw new Error('rede inválida'); if (!b) throw new Error('sem memória'); return b;
+  }
   // Memória compartilhada: prepara tudo uma vez e devolve o endereço da área de cada um dos n workers.
   function setupShared(wasm, net, memory, ttBits, n) {
     const x = new WebAssembly.Instance(new WebAssembly.Module(wasm), { env: Object.assign(env(), { memory }) }).exports;
-    if (net.length !== x.w_netsize()) throw new Error('rede com tamanho errado');
-    const bits = x.w_init(ttBits, 1); if (!bits) throw new Error('sem memória');
-    new Uint8Array(memory.buffer).set(net, x.w_net()); const th = [];
+    const bits = loadNet(x, memory, net, ttBits), th = [];
     for (let i = 0; i < n; i++) { const sp = x.w_stack(524288), t = x.w_thread(); if (!sp || !t) throw new Error('sem memória'); th.push({ sp, t }); }
     th.stopw = x.w_stopw(); return th;
   }
@@ -19,8 +24,7 @@
     const x = new WebAssembly.Instance(new WebAssembly.Module(wasm), { env: imp }).exports, mem = sh ? sh.memory : x.memory; let T, bits = 0;
     if (sh) { x.__stack_pointer.value = sh.sp; T = sh.t; }
     else {
-      if (net) { if (net.length !== x.w_netsize()) throw new Error('rede com tamanho errado: ' + net.length + ' != ' + x.w_netsize()); new Uint8Array(mem.buffer).set(net, x.w_net()); }
-      bits = x.w_init(opts.ttBits || 18, net ? 1 : 0); if (!bits) throw new Error('sem memória'); T = x.w_thread();
+      bits = loadNet(x, mem, net, opts.ttBits || 18); T = x.w_thread();
     }
     const learnOk = !sh || sh.k === 0; // com memória compartilhada só o worker 0 grava a memória aprendida
     if (opts.par) for (const k in opts.par) x.w_par(T, +k, opts.par[k]);

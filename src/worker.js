@@ -1,15 +1,15 @@
 // Lógica do Web Worker: busca em fatias (pode ser interrompida/trocada a qualquer momento),
 // memória de aprendizado e análise pós-partida.
 function workerMain(port, D, slice) {
-  var eng = null, job = null, ttBits = 22, shared = null;
+  var eng = null, job = null, ttBits = 22, shared = null, netBytes = null, waiting = null;
   var kind = 'js';
   function ensure() {
     if (eng) return;
     try { // motor principal: WebAssembly + rede neural; se o aparelho não aceitar, usa o motor em JS
       var G = typeof self !== 'undefined' ? self : globalThis;
       if (shared && G.DamaWasm) { eng = G.DamaWasm.createWasmEngine(D, G.DamaWasm.b64(G.DAMA_BIN.mt), null, { shared: shared }); kind = 'wasm'; return; }
-      if (G.DamaWasm && G.DAMA_BIN && !G.DAMA_FORCE_JS) {
-        var mk = function (bin) { eng = G.DamaWasm.createWasmEngine(D, G.DamaWasm.b64(bin), G.DamaWasm.b64(G.DAMA_BIN.net), { ttBits: ttBits - 2 }); kind = 'wasm'; };
+      if (G.DamaWasm && G.DAMA_BIN && !G.DAMA_FORCE_JS && netBytes) {
+        var mk = function (bin) { eng = G.DamaWasm.createWasmEngine(D, G.DamaWasm.b64(bin), netBytes, { ttBits: ttBits - 2 }); kind = 'wasm'; };
         try { if (G.DAMA_NO_RELAXED) throw 0; mk(G.DAMA_BIN.wasm); } catch (e) { mk(G.DAMA_BIN.sd); } // navegador antigo: versão compatível, mesmos resultados
       }
     } catch (e) { eng = null; kind = 'js'; }
@@ -19,13 +19,24 @@ function workerMain(port, D, slice) {
     var G = typeof self !== 'undefined' ? self : globalThis; if (kind !== 'wasm' || (shared && shared.k > 0) || !G.DAMA_BIN.tb) return;
     try { G.DamaWasm.inflate(G.DamaWasm.b64(G.DAMA_BIN.tb)).then(function (u) { port.postMessage({ type: 'finals', ok: eng.tbLoad(u) }); }, function () {}); } catch (e) {}
   }
+  // a rede vem compactada: enquanto ela é aberta, as mensagens esperam na fila; se não abrir, segue com o motor em JS
   port.onmessage = function (ev) {
+    var G = typeof self !== 'undefined' ? self : globalThis, m = ev.data;
+    if (waiting) { waiting.push(ev); return; }
+    if (m.cmd === 'init' && !(m.shared && m.shared.th) && !netBytes && G.DamaWasm && G.DAMA_BIN && !G.DAMA_FORCE_JS) {
+      waiting = [ev]; var go = function (u) { setTimeout(function () { netBytes = u; var q = waiting; waiting = null; q.forEach(handle); }, 0); }; // setTimeout: um erro aqui chega à tela (onerror), que troca de modo
+      try { G.DamaWasm.inflate(G.DamaWasm.b64(G.DAMA_BIN.net)).then(go, function () { go(null); }); } catch (e) { waiting = null; handle(ev); }
+      return;
+    }
+    handle(ev);
+  };
+  function handle(ev) {
     var m = ev.data;
     if (m.cmd === 'init') {
       ttBits = m.ttBits || 22;
       if (m.shared) { // vários núcleos na mesma memória: o worker 0 prepara tudo e avisa os endereços dos outros
         var G = self, th = m.shared.th;
-        if (!th) { th = G.DamaWasm.setupShared(G.DamaWasm.b64(G.DAMA_BIN.mt), G.DamaWasm.b64(G.DAMA_BIN.net), m.shared.memory, ttBits - 2, m.shared.n); port.postMessage({ type: 'sharedReady', th: th, stopw: th.stopw }); }
+        if (!th) { th = G.DamaWasm.setupShared(G.DamaWasm.b64(G.DAMA_BIN.mt), netBytes, m.shared.memory, ttBits - 2, m.shared.n); port.postMessage({ type: 'sharedReady', th: th, stopw: th.stopw }); }
         shared = { memory: m.shared.memory, sp: th[m.shared.k].sp, t: th[m.shared.k].t, k: m.shared.k };
       }
       ensure(); finals(); return;
@@ -46,7 +57,7 @@ function workerMain(port, D, slice) {
       job = { id: m.id, analyze: true, list: m.positions, i: 0, timeMs: m.timeMs, running: false, helper: !!m.helper }; // helper: núcleo que só ajuda (memória compartilhada), sem avisar nada
       loop(job);
     }
-  };
+  }
   function info() { var i = eng.info(); i.kind = kind; return i; }
   function post(j) {
     if (j.ponder) return; var inf = info();
