@@ -307,3 +307,28 @@ O último teste (sem livro, aberturas ao acaso equilibradas) teve +126 =109 −8
 - Escolher, em final perdido, o lance "mais difícil" para o adversário: nenhuma diferença em 3456 finais perdidos.
 
 **Limites:** nada foi medido no celular. Não existe garantia de não perder: as partidas entre versões iguais ainda têm vencedor em boa parte das aberturas ao acaso.
+
+## 16. Rede com desenhos de pedras e busca reajustada — MEDIDO
+**O que mudou na rede:**
+- **Desenhos de pedras:** além de cada peça na sua casa, a rede enxerga 9 blocos de 4 fileiras × 4 colunas (8 casas escuras cada). Cada arranjo de pedras dentro do bloco tem pesos próprios: 14.176 desenhos em uso.
+- **Situação de dama:** entradas e saída separadas para "ninguém tem dama", "só eu", "só o adversário" e "os dois".
+- **Dados:** 34,8 milhões de posições. As mais novas foram geradas pelas próprias redes novas jogando entre si.
+- **Custo:** o motor calcula cerca de 24% menos posições por segundo (medido no computador) e o app passa de 0,7 para cerca de 2,8 MB.
+
+| Passo | Condição | Partidas | Elo (IC 95%) |
+|---|---|---|---|
+| 6 blocos x rede publicada | 8 mil nós | 200 | +98 (+61…+138) |
+| 9 blocos x 6 blocos | 8 mil nós | 300 | +42 (+11…+73) |
+| 12,5 milhões de posições x rodada anterior | 8 mil nós | 300 | +50 (+20…+81) |
+| 18,8 milhões x 12,5 milhões | 8 mil nós | 800 | +43 (+23…+62) |
+| **18,8 milhões x rede publicada, descontada a lentidão** | 150 mil x 200 mil nós | 200 | **+109** (+74…+147) |
+| 26,8 milhões x 18,8 milhões | 8 mil nós | 4000 | +17 (+9…+26) |
+| Busca reajustada (14 valores, 30 mil partidas de ajuste) x anterior | 120 mil nós | 1500 | +18 (+8…+28) |
+| 34,8 milhões x 26,8 milhões | 8 mil nós | 4000 | +23 (+15…+31) |
+
+**Rejeitados:**
+- 15 blocos em vez de 9: +1 (−27…+29) e 13% mais lento.
+- Pares dama × peça na entrada: +17 (−10…+45) em 400 partidas; repetido, 0 e +4 (800 cada).
+- Treinar só com posições da regra corrigida: −11 (−29…+7).
+- Peso do resultado da partida no treino: −4 e +5; mais voltas de treino: −17 (800 partidas cada).
+- "Insistir mais em posição difícil" (ideia da seção 15): com a rede antiga, +9 (−12…+29) em só 80 partidas. Torneio interrompido porque a rede mudou; não está no app.
