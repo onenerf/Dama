@@ -39,7 +39,7 @@ function workerMain(port, D, slice) {
     }
     if (m.cmd === 'analyze') { // posições em ordem (do fim da partida para o começo)
       if (shared) eng.setGen(m.gen);
-      job = { id: m.id, analyze: true, list: m.positions, i: 0, timeMs: m.timeMs, running: false };
+      job = { id: m.id, analyze: true, list: m.positions, i: 0, timeMs: m.timeMs, running: false, fix: !!m.fix, helper: !!m.helper }; // helper: núcleo que só ajuda (memória compartilhada), sem avisar nada
       loop(job);
     }
   };
@@ -63,10 +63,10 @@ function workerMain(port, D, slice) {
   }
   function stepAnalyze(j) {
     if (!j.running) {
-      if (j.i >= j.list.length) { port.postMessage({ id: j.id, type: 'analyzeDone' }); job = null; return; }
+      if (j.i >= j.list.length) { if (!j.helper) port.postMessage({ id: j.id, type: 'analyzeDone' }); job = null; return; }
       var p = j.list[j.i];
       eng.setPosition(p.board, p.side, p.kc, p.hist, p.ply);
-      if (eng.status().over || eng.legalMoves().length < 2) { j.i++; port.postMessage({ id: j.id, type: 'analyzed' }); return loop(j); }
+      if (eng.status().over || eng.legalMoves().length < 2) { j.i++; if (!j.helper) port.postMessage({ id: j.id, type: 'analyzed' }); return loop(j); }
       eng.setPosition(p.board, p.side, p.kc, p.hist, p.ply);
       eng.startSearch({ timeMs: j.timeMs });
       j.running = true;
@@ -74,9 +74,10 @@ function workerMain(port, D, slice) {
     if (eng.stepSearch(slice)) {
       var inf = eng.info();
       j.running = false; j.i++;
+      if (j.helper) return loop(j);
       var e = null;
       var mate = Math.abs(inf.score) > D.MATE_TH; // vitória/derrota forçada encontrada = resultado provado
-      if (inf.best && (inf.depth >= 8 || mate)) { e = [inf.lk[0], inf.lk[1], inf.score, mate ? Math.max(inf.depth, 24) : inf.depth, inf.bestKey]; eng.learnAdd(e[0], e[1], e[2], e[3], e[4]); }
+      if (inf.best && (inf.depth >= 8 || mate)) { e = [inf.lk[0], inf.lk[1], inf.score, mate ? Math.max(inf.depth, 24) : inf.depth, inf.bestKey]; eng.learnAdd(e[0], e[1], e[2], e[3], e[4], j.fix); }
       port.postMessage({ id: j.id, type: 'analyzed', entry: e });
     }
     loop(j);

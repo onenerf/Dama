@@ -218,10 +218,10 @@ function memSave() {
     try { localStorage.setItem(MEM_KEY, JSON.stringify(memFlat())); } catch (e) {}
   }, 800);
 }
-function memAdd(e) {
+function memAdd(e, fix) { // fix: análise depois de uma partida que as pretas não ganharam; nota nova bem diferente corrige a guardada, mesmo a de fábrica
   if (!e || !(e[3] >= 8)) return;
   const k = e[0] + ',' + e[1], o = mem.get(k);
-  if (o && o[3] > e[3]) return;
+  if (o && o[3] > e[3]) { if (!fix || Math.abs(o[2] - e[2]) < 20) return; e = [e[0], e[1], e[2], o[3], e[4]]; }
   mem.set(k, e); memSave();
   if (backend) backend.post(() => ({ cmd: 'learnAdd', e }));
   $('memv').textContent = mem.size;
@@ -400,9 +400,10 @@ function startLearning() {
   for (let k = all.length - 1; k >= 0; k--) { game.moves = all.slice(0, k); game.sync(); list.push(game.snapshot()); }
   game.moves = all; game.sync();
   const n = backend.n, id = ++st.searchId;
-  st.learn = { id, total: list.length, done: 0, added: 0 };
+  st.learn = { id, total: list.length, done: 0, added: 0, fix: !(st.over && st.over.winner === 1) };
   backend.halt(); backend.post(() => ({ cmd: 'stop' }));
-  backend.post(k => ({ cmd: 'analyze', id, gen: backend.gen, timeMs: LEARN_MS, positions: list.filter((_, i) => i % n === k) }));
+  const fix = st.learn.fix, sh = backend.shared; // juntos: todos na mesma posição, do fim para o começo, para a correção subir a partida inteira
+  backend.post(k => ({ cmd: 'analyze', id, fix, gen: backend.gen, helper: sh && k > 0, timeMs: sh ? LEARN_MS / n : LEARN_MS, positions: sh ? list : list.filter((_, i) => i % n === k) }));
   showLearn();
 }
 function showLearn() {
@@ -460,7 +461,7 @@ function restartThinking() { startThinking(); }
 function onEngine(k, m) {
   if (m.type === 'analyzed' || m.type === 'analyzeDone') {
     if (!st.learn || m.id !== st.learn.id) return;
-    if (m.type === 'analyzed') { st.learn.done++; if (m.entry) { const before = mem.size; memAdd(m.entry); if (mem.size > before) st.learn.added++; } }
+    if (m.type === 'analyzed') { st.learn.done++; if (m.entry) { const before = mem.size; memAdd(m.entry, st.learn.fix); if (mem.size > before) st.learn.added++; } }
     showLearn(); return;
   }
   if (m.id !== st.searchId || rules.side !== 1 || st.over || st.ready) return;

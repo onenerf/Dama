@@ -299,13 +299,20 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
     if (tts > MATE_TH) tts -= ply; else if (tts < -MATE_TH) tts += ply;
     if (!pv && !excl && ttd >= depth && (ttf == 3 || (ttf == 2 && tts >= beta) || (ttf == 1 && tts <= alpha))) return tts;
   }
-  int seval = -INF_;
+  int seval = -INF_, raw = -INF_, thr = (P[P_RFPT] | P[P_NMP]) && !cap && has_cap(p, p->side ^ 1);
+  i16 *cr = &e->corr[p->side][(((p->c[0] & ~p->k) * 0x9E3779B1u) ^ ((p->c[1] & ~p->k) * 0x85EBCA6Bu)) >> 19];
   if (!cap) {
-    seval = tev != -INF_ ? tev : ev(e, ply);
+    raw = tev != -INF_ ? tev : ev(e, ply); seval = raw;
+    if (P[P_CORR]) { seval += *cr / 64; seval = seval > 20000 ? 20000 : seval < -20000 ? -20000 : seval; }
     int ce = seval;
     if (te && tts > -MATE_TH && tts < MATE_TH && (ttf == 3 || (ttf == 2 && tts > ce) || (ttf == 1 && tts < ce))) ce = tts;
     if (!pv && !excl && beta > -MATE_TH && beta < MATE_TH) {
-      if (depth <= P[P_RFP_D] && ce - P[P_RFP_M] * depth >= beta) return ce;
+      if (depth <= P[P_RFP_D] && ce - P[P_RFP_M] * depth - (thr ? P[P_RFPT] : 0) >= beta) return ce;
+      if (P[P_RAZ] && depth <= 3 && ce + P[P_RAZ] * depth <= alpha && !thr) return ce;
+      if (P[P_NMP] && depth >= 4 && ce >= beta && !thr && ply > 0 && !e->nul && POP(p->c[p->side]) > 3) { // passa a vez: se ainda assim está bem, corta
+        Pos *z = &e->pos[ply + 1]; *z = *p; z->side ^= 1; z->key ^= ZS; e->accOk[ply + 1] = 0; e->hk[e->hp++] = z->key; e->prevTo[ply + 1] = 0; e->excl[ply + 1] = 0; e->nul = 1;
+        int v = -search(e, -beta, -beta + 1, depth - P[P_NMP] - depth / 4, ply + 1, 0, !cut); e->nul = 0; e->hp--; if (e->stop) return 0; if (v >= beta) return v > MATE_TH ? beta : v;
+      }
       if (P[P_PC_D] && depth >= P[P_PC_D]) { // ProbCut: busca rasa com margem
         int b2 = beta + P[P_PC_M], rd = depth - P[P_PC_R] - depth / 4;
         if (ce >= beta && b2 < MATE_TH && !(te && ttd >= rd && ttf != 2 && tts < b2)) { int s = search(e, b2 - 1, b2, rd < 1 ? 1 : rd, ply, 0, cut); if (e->stop) return 0; if (s >= b2) return s > MATE_TH ? s : beta; }
@@ -314,6 +321,7 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
     if (P[P_IIR] && depth >= P[P_IIR] && !ttm && (pv || cut)) depth--;
   }
   e->sev[ply] = seval;
+  int pt2 = ply > 1 ? e->prevTo[ply - 1] : 0;
   Move *mv = e->mv[ply]; int *sc = e->msc[ply]; int n = gen(p, mv);
   if (!n) return -WIN + ply;
   int s = p->side, pt = ply > 0 ? e->prevTo[ply] : 0; uint16_t k1 = e->killer[ply][0], k2 = e->killer[ply][1];
@@ -323,20 +331,22 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
     else if (cap) sc[i] = 100000 + 300 * POP(mv[i].cap & p->k) + 200 * mv[i].promo + e->hist[s][mv[i].from][mv[i].to] / 256;
     else if (mv[i].promo) sc[i] = 1 << 27;
     else if (k == k1) sc[i] = 1 << 26; else if (k == k2) sc[i] = 1 << 25;
-    else sc[i] = e->hist[s][mv[i].from][mv[i].to] + (P[P_CH] ? e->chist[s][pt][mv[i].from][mv[i].to] : 0);
+    else sc[i] = e->hist[s][mv[i].from][mv[i].to] + (P[P_CH] ? e->chist[s][pt][mv[i].from][mv[i].to] : 0) + (P[P_CH2] ? e->chist2[s][pt2][mv[i].from][mv[i].to] * P[P_CH2] / 4 : 0);
   }
-  int oa = alpha, best = -INF_, ext1 = (n == 1 && depth > 0), improving = !cap && ply >= 2 && e->sev[ply - 2] != -INF_ && seval > e->sev[ply - 2]; uint16_t bk = 0;
+  int oa = alpha, best = -INF_, ext1 = ((n == 1 || (P[P_CAPX] && cap && n <= P[P_CAPX])) && depth > 0), improving = !cap && ply >= 2 && e->sev[ply - 2] != -INF_ && seval > e->sev[ply - 2]; uint16_t bk = 0;
   Pos *q = &e->pos[ply + 1]; Move tried[64]; int nt = 0;
   e->excl[ply + 1] = 0; if (ply + 2 <= MAXPLY) e->killer[ply + 2][0] = e->killer[ply + 2][1] = 0;
-  int seen = 0;
+  if (ply + 2 < MAXPLY) e->cutc[ply + 2] = 0;
+  int seen = 0, thr2 = P[P_LMRT] && !cap && has_cap(p, s ^ 1);
   for (int i = 0; i < n; i++) {
     int b = i; for (int j = i + 1; j < n; j++) if (sc[j] > sc[b]) b = j;
     if (b != i) { Move t = mv[i]; mv[i] = mv[b]; mv[b] = t; int u = sc[i]; sc[i] = sc[b]; sc[b] = u; }
     Move m = mv[i]; uint16_t k = mk(&m);
     if (excl && k == excl) continue;
-    int quiet = !cap && !m.promo, nd = depth - 1 + ext1;
+    int quiet = !cap && !m.promo, nd = depth - 1 + ext1 + (P[P_PROX] && !cap && m.promo && depth > 0);
     if (quiet && !pv && best > -MATE_TH && seen > 0) {
       if (P[P_LMP] && depth <= 4 && seen >= P[P_LMP] + depth * depth * (improving ? 2 : 1)) continue;
+      if (P[P_HPR] && depth <= 4 && sc[i] < -P[P_HPR] * 100 * depth) continue;
       if (depth <= P[P_FUT_D] && sc[i] < (1 << 24) && seval + P[P_FUT_M] * (depth + 1) <= alpha) continue;
     }
     if (P[P_SE] && depth >= P[P_SE] && ply > 0 && k == ttm && !excl && !ext1 && (ttf & 2) && ttd >= depth - 3 && tts < MATE_TH && tts > -MATE_TH) { // extensão singular
@@ -344,12 +354,13 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
       int r = search(e, sb - 1, sb, (depth - 1) / 2, ply, 0, cut);
       e->excl[ply] = 0; if (e->stop) return 0;
       // a busca interna reutiliza a lista deste nível: refaz
-      n = gen(p, mv); for (int j = 0; j < n; j++) { uint16_t kk = mk(&mv[j]); sc[j] = kk == ttm ? 1 << 30 : cap ? 100000 + 300 * POP(mv[j].cap & p->k) + 200 * mv[j].promo + e->hist[s][mv[j].from][mv[j].to] / 256 : mv[j].promo ? 1 << 27 : kk == k1 ? 1 << 26 : kk == k2 ? 1 << 25 : e->hist[s][mv[j].from][mv[j].to] + (P[P_CH] ? e->chist[s][pt][mv[j].from][mv[j].to] : 0); }
+      n = gen(p, mv); for (int j = 0; j < n; j++) { uint16_t kk = mk(&mv[j]); sc[j] = kk == ttm ? 1 << 30 : cap ? 100000 + 300 * POP(mv[j].cap & p->k) + 200 * mv[j].promo + e->hist[s][mv[j].from][mv[j].to] / 256 : mv[j].promo ? 1 << 27 : kk == k1 ? 1 << 26 : kk == k2 ? 1 << 25 : e->hist[s][mv[j].from][mv[j].to] + (P[P_CH] ? e->chist[s][pt][mv[j].from][mv[j].to] : 0) + (P[P_CH2] ? e->chist2[s][pt2][mv[j].from][mv[j].to] * P[P_CH2] / 4 : 0); }
       for (int j = 0; j < n; j++) if (mk(&mv[j]) == ttm) { Move t = mv[0]; mv[0] = mv[j]; mv[j] = t; int u = sc[0]; sc[0] = sc[j]; sc[j] = u; break; }
       e->excl[ply + 1] = 0;
-      if (r < sb) nd++; else if (sb >= beta) return sb;
+      if (r < sb) nd += 1 + (P[P_SE2] && !pv && r < sb - P[P_SE2]); else if (sb >= beta) return sb; else if (P[P_NEG] && tts >= beta) nd--;
     }
-    make(p, &m, q); e->accOk[ply + 1] = 0; e->hk[e->hp++] = q->key; e->prevTo[ply + 1] = m.to; seen++;
+    make(p, &m, q); if (nd > 0) { u64 ck = q->key ^ KCX[q->kc]; (void)*(volatile u32 *)&e->tt[(u32)(ck ^ ck >> 29) & e->ttMask]; } // adianta a leitura da tabela (não há prefetch no WebAssembly)
+    e->accOk[ply + 1] = 0; e->hk[e->hp++] = q->key; e->prevTo[ply + 1] = m.to; seen++;
     int v;
     if (seen == 1) v = -search(e, -beta, -alpha, nd, ply + 1, pv, pv ? 0 : !cut);
     else {
@@ -357,11 +368,11 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
       if (quiet && depth >= 3 && seen > 1 + pv) {
         r = e->lmr[depth > 63 ? 63 : depth][seen > 63 ? 63 : seen];
         if (sc[i] >= 1 << 25) r -= 1024; else r -= sc[i] * P[P_HISTR] / 256;
-        if (pv) r -= P[P_LMR_PV]; if (cut) r += 512; if (!improving) r += 256;
+        if (pv) r -= P[P_LMR_PV]; if (P[P_TTPV] && te && (tc.fl & 3) == 3) r -= P[P_TTPV]; if (P[P_CUTC] && e->cutc[ply + 1] > 2) r += P[P_CUTC]; if (P[P_LMRA] && seval + P[P_LMRA] < alpha) r += 512; if (cut) r += 512; if (!improving) r += 256; if (P[P_LMRT] && thr2) r += P[P_LMRT];
         r = r < 0 ? 0 : r >> 10; if (r > nd - 1) r = nd - 1; if (r < 0) r = 0;
       }
       v = -search(e, -alpha - 1, -alpha, nd - r, ply + 1, 0, r ? 1 : !cut);
-      if (r && v > alpha && !e->stop) v = -search(e, -alpha - 1, -alpha, nd, ply + 1, 0, !cut);
+      if (r && v > alpha && !e->stop) { if (P[P_DEEP] && v > best + P[P_DEEP] && best > -MATE_TH) nd++; v = -search(e, -alpha - 1, -alpha, nd, ply + 1, 0, !cut); }
       if (pv && v > alpha && v < beta && !e->stop) v = -search(e, -beta, -alpha, nd, ply + 1, 1, 0);
     }
     e->hp--;
@@ -371,11 +382,12 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
       if (v > alpha) {
         alpha = v;
         if (v >= beta) {
-          int bn = depth * depth * 16 + 32 * depth; if (bn > 1600) bn = 1600;
+          e->cutc[ply]++;
+          int bn = depth * depth * P[P_HB] + 32 * depth; if (bn > 1600) bn = 1600;
           if (!cap) {
             if (k != k1) { e->killer[ply][1] = k1; e->killer[ply][0] = k; }
-            upd(&e->hist[s][m.from][m.to], bn); upd(&e->chist[s][pt][m.from][m.to], bn);
-            for (int j = 0; j < nt; j++) { upd(&e->hist[s][tried[j].from][tried[j].to], -bn); upd(&e->chist[s][pt][tried[j].from][tried[j].to], -bn); }
+            upd(&e->hist[s][m.from][m.to], bn); upd(&e->chist[s][pt][m.from][m.to], bn); if (P[P_CH2]) upd(&e->chist2[s][pt2][m.from][m.to], bn);
+            for (int j = 0; j < nt; j++) { upd(&e->hist[s][tried[j].from][tried[j].to], -bn); upd(&e->chist[s][pt][tried[j].from][tried[j].to], -bn); if (P[P_CH2]) upd(&e->chist2[s][pt2][tried[j].from][tried[j].to], -bn); }
           } else upd(&e->hist[s][m.from][m.to], bn);
           break;
         }
@@ -386,11 +398,14 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
   if (!seen) return alpha; // só o lance excluído existia
   if (!excl) {
     int fl = best >= beta ? 2 : best > oa ? 3 : 1;
+    if (P[P_CORR] && !cap && best < MATE_TH && best > -MATE_TH && !(fl == 2 && best <= seval) && !(fl == 1 && best >= seval)) {
+      int d = (best - seval) * 64, wt = depth + 1 > 16 ? 16 : depth + 1, lim = 64 * 60; d = d > lim ? lim : d < -lim ? -lim : d; int c = (*cr * (P[P_CORR] - wt) + (*cr + d) * wt) / P[P_CORR]; *cr = c > lim ? lim : c < -lim ? -lim : c;
+    }
     TTE *w = te;
     if (!w) { int bs = 1 << 30; for (int i = 0; i < 5; i++) { TTE *t = &tb->e[i]; int v = !t->fl ? -1000 : t->depth - 8 * ((e->age - (t->fl >> 2)) & 63); if (v < bs) { bs = v; w = t; } } }
     if (!te || fl == 3 || depth + 3 >= tc.depth || (tc.fl >> 2) != e->age) {
       int v = best; if (v > MATE_TH) v += ply; else if (v < -MATE_TH) v -= ply;
-      TTE z; z.move = (fl == 1 && ttm) ? ttm : bk; z.score = v; z.eval = seval; z.depth = depth; z.fl = fl | e->age << 2; z.key = vk ^ z.d[0] ^ z.d[1]; *w = z;
+      TTE z; z.move = (fl == 1 && ttm) ? ttm : bk; z.score = v; z.eval = raw; z.depth = depth; z.fl = fl | e->age << 2; z.key = vk ^ z.d[0] ^ z.d[1]; *w = z;
     }
   }
   return best;
@@ -398,7 +413,7 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
 
 // ---------- raiz ----------
 void eng_defaults(Engine *e) {
-  static const int d[NPAR] = {[P_LMR_A] = 30, [P_LMR_B] = 260, [P_IIR] = 0, [P_REP2] = 1, [P_HISTR] = 16, [P_LMR_PV] = 512, [P_SE_M] = 16, [P_CH] = 1, [P_PC_R] = 2, [P_PC_M] = 40, [P_RFP_D] = 6, [P_RFP_M] = 20, [P_FUT_D] = 3, [P_FUT_M] = 30, [P_ASP] = 12, [P_SE] = 6};
+  static const int d[NPAR] = {[P_LMR_A] = 30, [P_LMR_B] = 260, [P_IIR] = 0, [P_REP2] = 1, [P_HISTR] = 16, [P_LMR_PV] = 512, [P_SE_M] = 16, [P_CH] = 1, [P_PC_R] = 2, [P_PC_M] = 40, [P_RFP_D] = 6, [P_RFP_M] = 20, [P_FUT_D] = 3, [P_FUT_M] = 30, [P_ASP] = 12, [P_SE] = 6, [P_NEG] = 1, [P_LMRT] = 512, [P_RAZ] = 80, [P_HB] = 16};
   for (int i = 0; i < NPAR; i++) e->par[i] = d[i];
 }
 void set_root(Engine *e, const Pos *p, int gply) { e->pos[0] = *p; e->pos[0].key = pos_key(p); e->gply = gply; e->accOk[0] = 0; e->hk[e->hp++] = e->pos[0].key; }

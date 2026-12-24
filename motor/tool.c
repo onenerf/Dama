@@ -6,12 +6,12 @@
 #include <pthread.h>
 #include <math.h>
 #include <time.h>
-static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2"};
+static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA"};
 static Engine *eng_new(int bits) {
   Engine *e = aligned_alloc(64, (sizeof(Engine) + 63) & ~63ul); memset(e, 0, sizeof *e);
   e->ttMask = (1u << bits) - 1; e->tt = aligned_alloc(64, sizeof(TTB) << bits); memset(e->tt, 0, sizeof(TTB) << bits); eng_defaults(e); return e;
 }
-static void eng_clear(Engine *e) { memset(e->tt, 0, sizeof(TTB) * (e->ttMask + 1ul)); memset(e->hist, 0, sizeof e->hist); memset(e->chist, 0, sizeof e->chist); }
+static void eng_clear(Engine *e) { memset(e->tt, 0, sizeof(TTB) * (e->ttMask + 1ul)); memset(e->hist, 0, sizeof e->hist); memset(e->chist, 0, sizeof e->chist); memset(e->chist2, 0, sizeof e->chist2); memset(e->corr, 0, sizeof e->corr); }
 static Net *load_net(const char *f) { if (!f || !strcmp(f, "-")) return 0; Net *n = aligned_alloc(64, (sizeof(Net) + 63) & ~63ul); FILE *h = fopen(f, "rb"); if (!h || fread(n, 1, NET_FILE, h) < NET_FILE - 63) { fprintf(stderr, "rede %s inválida\n", f); exit(1); } fclose(h); net_prepare(n); return n; }
 static void set_opts(Engine *e, const char *o) { // "RFP_D=6,RFP_M=60"
   char b[512]; strncpy(b, o ? o : "", 511); b[511] = 0;
@@ -76,6 +76,47 @@ static void *match_thread(void *x) {
   }
   return 0;
 }
+// ---- livro de aberturas ----
+// Expansão por custo: expande primeiro as posições a que se chega com menos erro dos dois lados; a nota sobe dos filhos para os pais.
+typedef struct { Pos p; int ply, nch, ch[MAXMOVES], sc, dep, best, open; double cost; Move bm; } BN;
+typedef struct { BN *n; int *job, njob; int *next; pthread_mutex_t *mu; Engine *e; u64 nodes; } BA;
+static void *book_thread(void *x) {
+  BA *a = x; Engine *e = a->e;
+  for (;;) {
+    pthread_mutex_lock(a->mu); int i = (*a->next)++; pthread_mutex_unlock(a->mu); if (i >= a->njob) return 0;
+    BN *b = &a->n[a->job[i]]; e->hp = 0; set_root(e, &b->p, b->ply); start_search(e, 0, a->nodes, 60, 0, 1);
+    if (e->n == 0) { b->sc = -WIN; b->dep = 60; b->open = 0; } else if (e->n == 1) { b->bm = e->mv[MAXPLY][0]; b->sc = INF_; } else { step_search(e, 0); b->sc = e->score; b->dep = e->done; b->bm = e->mv[MAXPLY][0]; }
+  }
+}
+static int book_key(const Move *m) { return (int)((u32)(m->from | m->to << 5 | m->promo << 10) | ((m->cap * 0x9E3779B1u) >> 12) << 11); }
+static Pos book_flip(const Pos *p) { Pos q = *p; u32 r[2], k = 0; for (int s = 0; s < 2; s++) { r[s] = 0; for (u32 x = p->c[s]; x; x &= x - 1) r[s] |= 1u << (31 - __builtin_ctz(x)); } for (u32 x = p->k; x; x &= x - 1) k |= 1u << (31 - __builtin_ctz(x)); q.c[0] = r[1]; q.c[1] = r[0]; q.k = k; q.side ^= 1; q.key = pos_key(&q); return q; }
+static void book(int c, char **v) { // book rede nós posições threads saída.json penalidade_por_lance
+  Net *net = load_net(v[2]); u64 nodes = atoll(v[3]); int maxN = atoi(v[4]), T = atoi(v[5]); double pen = c > 7 ? atof(v[7]) : 4; BN *n = calloc(maxN + 5000, sizeof(BN)); int N = 1, *job = malloc(4 * 100000), nj; double t0 = wall();
+  Engine *e[16]; for (int i = 0; i < T; i++) { e[i] = eng_new(i ? 4 : 21); e[i]->net = net; if (i) { e[i]->tt = e[0]->tt; e[i]->ttMask = e[0]->ttMask; } }
+  initial(&n[0].p, 0); n[0].p.key = pos_key(&n[0].p); n[0].open = 1; job[0] = 0; nj = 1; double tp = t0;
+  for (;;) {
+    int next = 0; pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; pthread_t th[16]; BA a[16];
+    for (int i = 0; i < T; i++) { a[i] = (BA){n, job, nj, &next, &mu, e[i], nodes}; pthread_create(&th[i], 0, book_thread, &a[i]); } for (int i = 0; i < T; i++) pthread_join(th[i], 0);
+    // sobe as notas (filho tem sempre um lance a mais) e desce os custos
+    int mp = 0; for (int i = 0; i < N; i++) { if (n[i].ply > mp) mp = n[i].ply; n[i].cost = 1e9; } n[0].cost = 0;
+    for (int d = mp; d >= 0; d--) for (int i = 0; i < N; i++) if (n[i].ply == d && n[i].nch) { int b = -INF_, bi = 0, md = 99; for (int k = 0; k < n[i].nch; k++) { BN *q = &n[n[i].ch[k]]; if (q->sc == INF_) continue; if (-q->sc > b) { b = -q->sc; bi = k; } if (q->dep < md) md = q->dep; } if (b > -INF_) { Move m[MAXMOVES]; gen(&n[i].p, m); n[i].sc = b; n[i].best = bi; n[i].bm = m[bi]; if (md < 99) n[i].dep = md + 1; } }
+    for (int d = 0; d <= mp; d++) for (int i = 0; i < N; i++) if (n[i].ply == d && n[i].nch) for (int k = 0; k < n[i].nch; k++) { BN *q = &n[n[i].ch[k]]; double l = q->sc == INF_ ? 0 : n[i].sc + q->sc; double z = n[i].cost + l + (n[i].nch > 1 ? pen : 0); if (z < q->cost) q->cost = z; }
+    if (wall() - tp > 60 || N >= maxN) { tp = wall(); fprintf(stderr, "%d posições, nota inicial %d, prof. do livro %d, %.0fs\n", N, n[0].sc, mp, tp - t0); }
+    if (N >= maxN) break;
+    nj = 0;
+    for (int r = 0; r < 4 * T && N < maxN; r++) { // próximas a expandir
+      int b = -1; for (int i = 0; i < N; i++) if (n[i].open && !n[i].nch && n[i].cost < 1e8 && (n[i].sc == INF_ || abs(n[i].sc) < 400) && (b < 0 || n[i].cost < n[b].cost)) b = i; if (b < 0) break;
+      Move m[MAXMOVES]; int k = gen(&n[b].p, m); n[b].nch = k; n[b].open = 0; if (!k) continue;
+      for (int j = 0; j < k; j++) { Pos q; make(&n[b].p, &m[j], &q); int f = -1; for (int i = 0; i < N; i++) if (n[i].p.key == q.key && n[i].ply == n[b].ply + 1 && n[i].p.kc == q.kc) { f = i; break; } if (f < 0) { f = N++; n[f].p = q; n[f].ply = n[b].ply + 1; n[f].open = 1; job[nj++] = f; } n[b].ch[j] = f; }
+    }
+    if (!nj) break;
+  }
+  FILE *o = fopen(v[6], "w"); int w = 0, ds = 0; fputc('[', o);
+  for (int i = 0; i < N; i++) if (n[i].sc != INF_ && n[i].dep >= 10 && n[i].p.kc == 0) for (int f = 0; f < 2; f++) { // cada posição vale também com as cores trocadas (tabuleiro girado)
+    Pos q = n[i].p; Move m = n[i].bm; if (f) { q = book_flip(&q); m.from = 31 - m.from; m.to = 31 - m.to; u32 z = 0; for (u32 x = m.cap; x; x &= x - 1) z |= 1u << (31 - __builtin_ctz(x)); m.cap = z; } q.key = pos_key(&q);
+    fprintf(o, "%s%d,%d,%d,%d,%d", w++ ? "," : "", (i32)(u32)q.key, (i32)(q.key >> 32), n[i].sc, n[i].dep > 60 ? 60 : n[i].dep, book_key(&m)); ds += n[i].dep; }
+  fputc(']', o); fclose(o); printf("%d entradas, profundidade média %.1f, %.0fs\n", w, (double)ds / (w ? w : 1), wall() - t0);
+}
 int main(int c, char **v) {
   dama_init();
   if (c > 1 && !strcmp(v[1], "perft")) { Pos p; initial(&p, 0); for (int d = 1; d <= atoi(v[2]); d++) { double t = wall(); u64 n = perft(&p, d); printf("perft %d: %llu  %.0fms\n", d, (unsigned long long)n, (wall() - t) * 1e3); } return 0; }
@@ -103,6 +144,7 @@ int main(int c, char **v) {
     double m = s1 / a.pairs, sd = sqrt((s2 / a.pairs - m * m) / a.pairs); 
 #define ELO(p) ((p) <= 0.0005 ? -999. : (p) >= 0.9995 ? 999. : -400 * log10(1 / (p) - 1))
     printf("+%d =%d -%d  %.1f%%  Elo %+.0f [%+.0f %+.0f]  prof %.1f/%.1f  nós/lance %.0fk/%.0fk  %.0fs\n", w, d, l, m * 100, ELO(m), ELO(m - 1.96 * sd), ELO(m + 1.96 * sd), dep[0] / cnt[0], dep[1] / cnt[1], nn[0] / 1e3 / cnt[0], nn[1] / 1e3 / cnt[1], wall() - t); return 0; }
+  if (c > 6 && !strcmp(v[1], "book")) { book(c, v); return 0; }
   if (c > 1 && !strcmp(v[1], "stab")) { // stab rede nós refnós k n < posições: iterações de cada posição + perda de cada lance que foi o melhor em algum momento
     Net *n = load_net(v[2]); Engine *e = eng_new(19), *r = eng_new(19); e->net = r->net = n; u64 lim = atoll(v[3]), rl = atoll(v[4]); int K = atoi(v[5]), NN = atoi(v[6]), id = 0; char b[64]; int sd, kc, ply;
     for (; scanf("%63s %d %d %d", b, &sd, &kc, &ply) == 4; id++) { if (id % NN != K) continue;

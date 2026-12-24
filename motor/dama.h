@@ -27,9 +27,9 @@ typedef struct {
   _Alignas(64) signed char l1q[NB][NH / 2][4 * NL2]; i16 fb1[NH]; // derivados por net_prepare: l1 em 8 bits e em grupos de 4; não vão no arquivo
 } Net;
 #define NET_FILE offsetof(Net, l1q)
-enum { EC = 1 << 14 }; // cache de avaliações por thread
+enum { EC = 1 << 14, CK = 1 << 13 }; // cache de avaliações por thread
 
-enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
+enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, P_CORR, P_CH2, P_SE2, P_NEG, P_NMP, P_RAZ, P_RFPT, P_HPR, P_LMRT, P_CAPX, P_PROX, P_TTPV, P_DEEP, P_CUTC, P_HB, P_LMRA, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
 
 typedef struct Engine {
   Pos pos[MAXPLY + 2];
@@ -38,8 +38,8 @@ typedef struct Engine {
   uint16_t killer[MAXPLY + 2][2];
   uint16_t excl[MAXPLY + 2];
   int sev[MAXPLY + 2];
-  i16 hist[2][32][32]; i16 chist[2][32][32][32]; // história simples e de resposta (casa anterior -> lance)
-  u8 prevTo[MAXPLY + 2];
+  i16 hist[2][32][32]; i16 chist[2][32][32][32], chist2[2][32][32][32]; i16 corr[2][CK]; // história simples e de resposta (casa anterior -> lance)
+  u8 prevTo[MAXPLY + 2]; int nul; u8 cutc[MAXPLY + 4];
   u64 hk[1200]; int hp;        // chaves da partida + caminho da busca
   int gply;
   TTB *tt; u32 ttMask; u8 age;

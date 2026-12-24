@@ -48,7 +48,7 @@ static void *work(void *x) {
     else if (mode == 1) { // Adam por fatia de parâmetros
       long lo = NP * id / T, hi = NP * (id + 1) / T; float *W_ = (float *)&w, *A = (float *)&m1, *B = (float *)&m2; float c1 = 1 - powf(0.9f, step), c2 = 1 - powf(0.999f, step), ib = 1.f / BS;
       for (long i = lo; i < hi; i++) { float gr = 0; for (int t = 0; t < T; t++) gr += ((float *)&g[t])[i]; gr *= ib; A[i] = 0.9f * A[i] + 0.1f * gr; B[i] = 0.999f * B[i] + 0.001f * gr * gr; W_[i] -= LR * (A[i] / c1) / (sqrtf(B[i] / c2) + 1e-8f); }
-      if (id == 0) { float *q = &w.l1[0][0][0]; for (long i = 0; i < NB * NL2 * 2 * NH; i++) q[i] = q[i] > 60 ? 60 : q[i] < -60 ? -60 : q[i]; q = &w.ft[0][0]; for (long i = 0; i < NIN * NH; i++) q[i] = q[i] > 4 ? 4 : q[i] < -4 ? -4 : q[i]; }
+      if (id == 0) { float *q = &w.l1[0][0][0]; for (long i = 0; i < NB * NL2 * 2 * NH; i++) q[i] = q[i] > 0.496f ? 0.496f : q[i] < -0.496f ? -0.496f : q[i]; /* cabe em 8 bits (127/256) */ q = &w.ft[0][0]; for (long i = 0; i < NIN * NH; i++) q[i] = q[i] > 4 ? 4 : q[i] < -4 ? -4 : q[i]; }
     } else { double s = 0; for (long i = NT + id; i < N; i += T) { float l = 0; fwd(&D[i], 0, 0, &l); s += l; } lossT[id] = s; }
     pthread_barrier_wait(&b1);
   }
@@ -60,7 +60,7 @@ static void save(const char *f) {
   for (int i = 0; i < NIN; i++) for (int k = 0; k < NH; k++) n.ft[i][k] = q(w.ft[i][k], QA, 32767);
   for (int k = 0; k < NH; k++) n.fb[k] = q(w.fb[k], QA, 32767);
   for (int b = 0; b < NB; b++) { for (int k = 0; k < NL2; k++) { for (int i = 0; i < 2 * NH; i++) n.l1[b][k][i] = q(w.l1[b][k][i], QB, 32767); n.b1[b][k] = q(w.b1[b][k], QA * QB, 0); n.l2[b][k] = q(w.l2[b][k], QB, 32767); } n.b2[b] = q(w.b2[b], QA * QB, 0); }
-  FILE *o = fopen(f, "wb"); fwrite(&n, sizeof n, 1, o); fclose(o); char z[300]; snprintf(z, 300, "%s.f32", f); o = fopen(z, "wb"); fwrite(&w, sizeof w, 1, o); fclose(o);
+  FILE *o = fopen(f, "wb"); fwrite(&n, offsetof(Net, b2) + sizeof n.b2, 1, o); fclose(o); char z[300]; snprintf(z, 300, "%s.f32", f); o = fopen(z, "wb"); fwrite(&w, sizeof w, 1, o); fclose(o);
 }
 static float rf(void) { return rand() / (float)RAND_MAX * 2 - 1; }
 int main(int c, char **v) {

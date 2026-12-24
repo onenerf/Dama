@@ -1,4 +1,5 @@
-// Torneio pareado (cores trocadas) entre duas versões do motor em WebAssembly, com a mesma rede.
+// Torneio pareado (cores trocadas) entre duas versões do motor em WebAssembly.
+// ambiente: NETA/NETB = redes (padrão motor/rede.bin); MEMA/MEMB = memória de fábrica (json); INICIO=1 joga da posição inicial com os 2 primeiros lances variados
 // uso: node tests/match_ver.js <A.wasm> <B.wasm> <jogos> <ms A> <ms B> [parâmetros de A, ex. 20=4,21=40] [saida.jsonl]
 // parâmetros 20/21 = "pode jogar": níveis estáveis e mínimo de nós (em milhares)
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
@@ -6,8 +7,9 @@ const fs = require('fs'), path = require('path'), D = require('../engine.js');
 const [, , fA, fB, nG = '100', msA = '50', msB0, parA = '', outF] = process.argv, msB = +(msB0 || msA), thr = 4;
 if (!isMainThread) {
   const W = require('../src/wasm.js'), wd = workerData;
-  const net = new Uint8Array(fs.readFileSync(path.join(__dirname, '../motor/rede.bin'))), par = {}; wd.parA.split(',').filter(Boolean).forEach(x => { const [k, v] = x.split('='); par[k] = +v; });
-  const A = W.createWasmEngine(D, new Uint8Array(fs.readFileSync(wd.fA)), net, { ttBits: 16, par }), B = W.createWasmEngine(D, new Uint8Array(fs.readFileSync(wd.fB)), net, { ttBits: 16 }), H = D.createEngine({ ttBits: 6 });
+  const rn = v => new Uint8Array(fs.readFileSync(process.env[v] || path.join(__dirname, '../motor/rede.bin'))), par = {}; wd.parA.split(',').filter(Boolean).forEach(x => { const [k, v] = x.split('='); par[k] = +v; });
+  const A = W.createWasmEngine(D, new Uint8Array(fs.readFileSync(wd.fA)), rn('NETA'), { ttBits: 16, par }), B = W.createWasmEngine(D, new Uint8Array(fs.readFileSync(wd.fB)), rn('NETB'), { ttBits: 16 }), H = D.createEngine({ ttBits: 6 });
+  if (process.env.MEMA) A.learnLoad(JSON.parse(fs.readFileSync(process.env.MEMA))); if (process.env.MEMB) B.learnLoad(JSON.parse(fs.readFileSync(process.env.MEMB)));
   parentPort.on('message', t => {
     if (t === 'end') process.exit(0);
     A.clearTT(); B.clearTT(); const g = D.createGame(H); for (const m of t.op) g.play(m);
@@ -21,7 +23,8 @@ if (!isMainThread) {
     parentPort.postMessage({ i: t.i, r: st.winner === 0 ? 0.5 : (st.winner === 1) === t.aBlack ? 1 : 0, reason: st.reason, log, dA: dA / nA, dB: dB / nB, tA: tA / nA, tB: tB / nB });
   });
 } else {
-  const ops = JSON.parse(fs.readFileSync(path.join(__dirname, 'openings.json'), 'utf8')), N = +nG, res = []; let next = 0, done = 0; const t0 = Date.now(), out = outF ? fs.createWriteStream(outF) : null;
+  const inicio = () => { const H = D.createEngine({ ttBits: 4 }), g = D.createGame(H), o = []; g.reset(1); for (const a of H.legalMoves()) { g.play(a); for (const b of H.legalMoves()) o.push([a, b]); g.undo(); } return o; };
+  const ops = process.env.INICIO ? inicio() : JSON.parse(fs.readFileSync(path.join(__dirname, 'openings.json'), 'utf8')), N = +nG, res = []; let next = 0, done = 0; const t0 = Date.now(), out = outF ? fs.createWriteStream(outF) : null;
   for (let k = 0; k < +thr; k++) {
     const w = new Worker(__filename, { workerData: { fA, fB, parA, msA: +msA, msB }, argv: process.argv.slice(2) });
     const feed = () => { if (next < N) { const i = next++; w.postMessage({ i, op: ops[((i >> 1) * 7 + 3) % ops.length], aBlack: !(i & 1) }); } else w.postMessage('end'); };

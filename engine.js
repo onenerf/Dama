@@ -114,13 +114,14 @@
     const USE_LEARN = opts.learn !== false;
     const MAJORITY = opts.majority !== false; // regra: capturar o maior número de peças é obrigatório
     const ADV_EVAL = opts.advEval !== false, ADV_BASE = opts.advBase || 0; // avaliação conhece o desempate pela pedra mais avançada
-    function learnAdd(k1, k2, sc, dp, mv) {
+    function learnAdd(k1, k2, sc, dp, mv, fix) {
       if (dp <= 0) return false;
       let free = -1, worst = -1, wd = 999;
       for (let j = 0; j < 4; j++) {
         const i = (k1 + j) & L_MASK;
         if (lDp[i] > 0 && lK1[i] === k1 && lK2[i] === k2) {
           if (dp >= lDp[i]) { lSc[i] = sc; lDp[i] = dp; lMv[i] = mv; return true; }
+          if (fix && Math.abs(sc - lSc[i]) >= 20) { lSc[i] = sc; lMv[i] = mv; return true; }
           return false;
         }
         if (lDp[i] === 0) { if (free < 0) free = i; }

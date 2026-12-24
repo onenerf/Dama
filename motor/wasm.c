@@ -18,7 +18,7 @@ static volatile i32 STOPW; // muda quando a tela pede para parar (memória compa
 X(w_stopw) volatile i32 *w_stopw(void) { return &STOPW; }
 X(w_gen) void w_gen(T *t, i32 g) { t->E.stopw = &STOPW; t->E.stopgen = g; }
 X(w_io) i32 *w_io(T *t) { return t->io; }
-X(w_clear) void w_clear(T *t) { u64 *p = (u64 *)TB; for (u32 i = 0; i < (TM + 1) * 8; i++) p[i] = 0; Engine *e = &t->E; for (int s = 0; s < 2; s++) for (int a = 0; a < 32; a++) for (int b = 0; b < 32; b++) { e->hist[s][a][b] = 0; for (int c = 0; c < 32; c++) e->chist[s][a][b][c] = 0; } }
+X(w_clear) void w_clear(T *t) { u64 *p = (u64 *)TB; for (u32 i = 0; i < (TM + 1) * 8; i++) p[i] = 0; Engine *e = &t->E; for (int s = 0; s < 2; s++) for (int a = 0; a < 32; a++) for (int b = 0; b < 32; b++) { e->hist[s][a][b] = 0; for (int c = 0; c < 32; c++) e->chist[s][a][b][c] = e->chist2[s][a][b][c] = 0; } for (int s = 0; s < 2; s++) for (int a = 0; a < CK; a++) e->corr[s][a] = 0; }
 X(w_par) void w_par(T *t, int i, int v) { if (i >= 0 && i < NPAR) t->E.par[i] = v; }
 X(w_hist0) void w_hist0(T *t) { t->E.hp = 0; }
 X(w_hist) void w_hist(T *t, u32 lo, u32 hi) { if (t->E.hp < 900) t->E.hk[t->E.hp++] = (u64)hi << 32 | lo; }
@@ -32,9 +32,10 @@ X(w_info) void w_info(T *t) { Engine *e = &t->E; i32 *io = t->io; const Move *m 
 X(w_eval) int w_eval(T *t) { t->E.accOk[0] = 0; return t->E.net ? nn_eval(&t->E, 0) : hc_eval(&t->E.pos[0]); }
 X(w_perft) double w_perft(T *t, int d) { return (double)perft(&t->E.pos[0], d); }
 X(w_lclear) void w_lclear(void) { for (int i = 0; i < 65540; i++) LD[i] = 0; lcount = 0; }
-X(w_ladd) void w_ladd(u32 lo, u32 hi, int sc, int dp) {
+// fix: análise depois da partida; se a nota nova desmente a guardada, vale a nova mesmo com menos profundidade (a memória não pode insistir numa linha perdida)
+X(w_ladd) void w_ladd(u32 lo, u32 hi, int sc, int dp, int fix) {
   if (dp <= 0) return; if (dp > 100) dp = 100; u64 k = (u64)hi << 32 | lo; int fr = -1, wi = -1, wd = 999;
-  for (int j = 0; j < 4; j++) { int i = (lo + j) & 0xFFFF; if (LD[i] && LK[i] == k) { if (dp >= LD[i]) { LS[i] = sc; LD[i] = dp; } return; } if (!LD[i]) { if (fr < 0) fr = i; } else if (LD[i] < wd) { wd = LD[i]; wi = i; } }
+  for (int j = 0; j < 4; j++) { int i = (lo + j) & 0xFFFF; if (LD[i] && LK[i] == k) { if (dp >= LD[i]) { LS[i] = sc; LD[i] = dp; } else if (fix && (sc - LS[i] >= 20 || LS[i] - sc >= 20)) LS[i] = sc; return; } if (!LD[i]) { if (fr < 0) fr = i; } else if (LD[i] < wd) { wd = LD[i]; wi = i; } }
   int i = fr; if (i < 0) { if (dp < wd) return; i = wi; } else lcount++;
   LK[i] = k; LS[i] = sc; LD[i] = dp;
 }
