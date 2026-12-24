@@ -34,6 +34,7 @@ static double lnx(double x) { double y = 0; while (x > 2.718281828) { x /= 2.718
 
 static void lmr_table(Engine *e, int a, int b) { for (int d = 0; d < 64; d++) for (int i = 0; i < 64; i++) e->lmr[d][i] = (d < 2 || i < 1) ? 0 : (int)(a / 100.0 * 1024 + lnx(d) * lnx(i) * 1024 * 100.0 / b); }
 static const int DR[4] = {1, 1, -1, -1}, DC[4] = {1, -1, 1, -1};
+static u8 TSH[NTL]; static uint16_t TOF[32]; // deslocamento de cada bloco 4x2; blocos de cada casa
 static uint16_t T3[256], T3R[256]; // desenho de 8 casas em base 3 (e girado)
 void dama_init(void) {
   static volatile int ok; if (ok) return;
@@ -48,6 +49,7 @@ void dama_init(void) {
     for (int t = 0; t < 32; t++) { int rt = t >> 2, ct = (t & 3) * 2 + (rt & 1), dc = ct > c ? ct - c : c - ct; if (rt > r && dc <= rt - r) CONEB[s] |= 1u << t; if (rt < r && dc <= r - rt) CONER[s] |= 1u << t; }
     BEHB[s] = SE(1u << s) | SW(1u << s); BEHR[s] = NE(1u << s) | NW(1u << s);
   }
+  for (int t = 0; t < NTL; t++) { TSH[t] = t / 3 * 4 + t % 3; for (int s = 0; s < 32; s++) if ((0x3333u << TSH[t]) >> s & 1) TOF[s] |= 1 << t; }
   for (int b = 0; b < 256; b++) { int v = 0, w = 0; for (int k = 0; k < 8; k++) { v = v * 3 + (b >> k & 1); w = w * 3 + (b >> (7 - k) & 1); } T3[b] = v; T3R[b] = w; }
   // mesmas chaves do motor em JS (memória aprendida compatível)
   static u32 Z1[320], Z2[320]; prs = 0x9E3779B9u;
@@ -185,7 +187,6 @@ static void acc_apply(i16 *restrict d, const i16 *s, const i16 *const *A, int na
   }
 }
 // blocos de 4 fileiras x 2 casas escuras: 8 casas, 3^8 desenhos de pedras (dama conta como vazio; ela já entra nas entradas simples)
-static const u8 TSH[NTL] = {0, 1, 2, 8, 9, 10, 16, 17, 18};
 static inline u32 tile(u32 x, int t) { u32 y = x >> TSH[t] & 0x3333; y = (y | y >> 2) & 0x0F0F; return (y | y >> 4) & 255; }
 static void acc_update(Engine *e, int ply) {
   int a = ply; while (a > 0 && !e->accOk[a]) a--;
@@ -194,7 +195,7 @@ static void acc_update(Engine *e, int ply) {
   if (!e->accOk[a] || (((o->c[0] & o->k) != 0) | ((o->c[1] & o->k) != 0) << 1) != ck) { b0 = b1 = n->fb1; o = &zero; } // mudou quem tem dama: refaz a soma
   const i16 (*f0)[NH] = n->ft[ck], (*f1)[NH] = n->ft[(ck >> 1) | (ck & 1) << 1];
   u32 on[4] = {o->c[0] & ~o->k, o->c[0] & o->k, o->c[1] & ~o->k, o->c[1] & o->k}, nw[4] = {q->c[0] & ~q->k, q->c[0] & q->k, q->c[1] & ~q->k, q->c[1] & q->k};
-  const i16 *A[2][40], *S[2][40]; int n0 = 0, s0 = 0;
+  const i16 *A[2][640], *S[2][640]; int n0 = 0, s0 = 0;
   for (int t = 0; t < 4; t++) {
     for (u32 x = nw[t] & ~on[t]; x; x &= x - 1) { int c = CTZ(x); A[0][n0] = f0[t * 32 + c]; A[1][n0++] = f1[(t ^ 2) * 32 + 31 - c]; }
     for (u32 x = on[t] & ~nw[t]; x; x &= x - 1) { int c = CTZ(x); S[0][s0] = f0[t * 32 + c]; S[1][s0++] = f1[(t ^ 2) * 32 + 31 - c]; }
@@ -202,24 +203,30 @@ static void acc_update(Engine *e, int ply) {
   int ko = o == &zero ? -1 : KCF(o->kc > 19 ? 19 : o->kc), kn = KCF(q->kc > 19 ? 19 : q->kc);
   if (ko != kn) { A[0][n0] = f0[kn]; A[1][n0++] = f1[kn]; if (ko >= 0) { S[0][s0] = f0[ko]; S[1][s0++] = f1[ko]; } }
   int n1 = n0, s1 = s0; u32 df = (on[0] ^ nw[0]) | (on[2] ^ nw[2]);
-  if (n->np && df) for (int t = 0; t < NTL; t++) if (df >> TSH[t] & 0x3333) {
-    u32 ob = tile(on[0], t), or = tile(on[2], t), nb = tile(nw[0], t), nr = tile(nw[2], t); int x;
-    if ((x = n->pi[t][T3[nb] + 2 * T3[nr]])) A[0][n0++] = n->pw[x]; if ((x = n->pi[t][T3[ob] + 2 * T3[or]])) S[0][s0++] = n->pw[x];
-    if ((x = n->pi[NTL - 1 - t][T3R[nr] + 2 * T3R[nb]])) A[1][n1++] = n->pw[x]; if ((x = n->pi[NTL - 1 - t][T3R[or] + 2 * T3R[ob]])) S[1][s1++] = n->pw[x];
-  }
+  if (n->np && df) { u32 tl = 0; for (u32 x = df; x; x &= x - 1) tl |= TOF[CTZ(x)];
+    for (; tl; tl &= tl - 1) { int t = CTZ(tl);
+      u32 ob = tile(on[0], t), or = tile(on[2], t), nb = tile(nw[0], t), nr = tile(nw[2], t); int x;
+      if ((x = n->pi[t][T3[nb] + 2 * T3[nr]])) A[0][n0++] = n->pw[x]; if ((x = n->pi[t][T3[ob] + 2 * T3[or]])) S[0][s0++] = n->pw[x];
+      if ((x = n->pi[NTL - 1 - t][T3R[nr] + 2 * T3R[nb]])) A[1][n1++] = n->pw[x]; if ((x = n->pi[NTL - 1 - t][T3R[or] + 2 * T3R[ob]])) S[1][s1++] = n->pw[x];
+    } }
+  if (ck && n->nk) for (int j = 0; j < 2; j++) for (u32 ks = on[2 * j + 1] | nw[2 * j + 1]; ks; ks &= ks - 1) { // pares dama x peça: só o que mudou
+    int k = CTZ(ks), o1 = on[2 * j + 1] >> k & 1, n1_ = nw[2 * j + 1] >> k & 1; const uint16_t *k0 = n->kp[j][k], *k1 = n->kp[j ^ 1][31 - k]; int x;
+    for (int t = 0; t < 4; t++) { u32 a1 = o1 ? on[t] : 0, a2 = n1_ ? nw[t] : 0, self = 1u << k;
+      for (u32 y = a2 & ~a1 & ~self; y; y &= y - 1) { int q = CTZ(y); if ((x = k0[t * 32 + q])) A[0][n0++] = n->pw[x]; if ((x = k1[(t ^ 2) * 32 + 31 - q])) A[1][n1++] = n->pw[x]; }
+      for (u32 y = a1 & ~a2 & ~self; y; y &= y - 1) { int q = CTZ(y); if ((x = k0[t * 32 + q])) S[0][s0++] = n->pw[x]; if ((x = k1[(t ^ 2) * 32 + 31 - q])) S[1][s1++] = n->pw[x]; } } }
   acc_apply(e->acc[ply][0], b0, A[0], n0, S[0], s0); acc_apply(e->acc[ply][1], b1, A[1], n1, S[1], s1);
   e->accOk[ply] = 1;
 }
-// arquivo: "DN2", NH, np; ft, fb (16 bits); l1 (8 bits); b1; l2; b2; número de cada desenho (16 bits: bloco*6561 + desenho); pesos dos desenhos (8 bits, escala QA/2)
+// arquivo: "DN2", NH, np; ft, fb (16 bits); l1 (8 bits); b1; l2; b2; número de cada desenho (32 bits: bloco*6561 + desenho; depois dos blocos, pares dama x peça); pesos dos desenhos (8 bits, escala QA/2)
 int net_load(Net *n, const u8 *b, u32 len) {
   u32 hd[3]; if (len < 12) return 0; memcpy(hd, b, 12); if (hd[0] != 0x00324E44 || hd[1] != NH || hd[2] >= NPMAX) return 0;
-  u32 np = hd[2]; if (len != 12 + sizeof n->ft + sizeof n->fb + NB * NL2 * 2 * NH + sizeof n->b1 + sizeof n->l2 + sizeof n->b2 + np * (2 + NH)) return 0;
+  u32 np = hd[2]; if (len != 12 + sizeof n->ft + sizeof n->fb + NB * NL2 * 2 * NH + sizeof n->b1 + sizeof n->l2 + sizeof n->b2 + np * (4 + NH)) return 0;
   const u8 *p = b + 12; memcpy(n->ft, p, sizeof n->ft); p += sizeof n->ft; memcpy(n->fb, p, sizeof n->fb); p += sizeof n->fb;
   for (int i = 0; i < NH; i++) n->fb1[i] = n->fb[i] + 1; // +1: arredonda na divisão por 2
   for (int g = 0; g < NB; g++) for (int k = 0; k < NL2; k++) for (int i = 0; i < 2 * NH; i++) n->l1q[g][i / 4][4 * k + i % 4] = (signed char)*p++;
   memcpy(n->b1, p, sizeof n->b1); p += sizeof n->b1; memcpy(n->l2, p, sizeof n->l2); p += sizeof n->l2; memcpy(n->b2, p, sizeof n->b2); p += sizeof n->b2;
-  memset(n->pi, 0, sizeof n->pi); n->np = np; const u8 *w = p + 2 * np;
-  for (u32 j = 0; j < np; j++) { uint16_t id; memcpy(&id, p + 2 * j, 2); if (id >= NTL * NPS) return 0; n->pi[id / NPS][id % NPS] = j + 1; for (int i = 0; i < NH; i++) n->pw[j + 1][i] = 2 * (signed char)*w++; }
+  memset(n->pi, 0, sizeof n->pi); memset(n->kp, 0, sizeof n->kp); n->np = np; n->nk = 0; const u8 *w = p + 4 * np;
+  for (u32 j = 0; j < np; j++) { u32 id; memcpy(&id, p + 4 * j, 4); if (id >= NTL * NPS + NKP) return 0; if (id < NTL * NPS) n->pi[id / NPS][id % NPS] = j + 1; else { id -= NTL * NPS; n->kp[id >> 12][id >> 7 & 31][id & 127] = j + 1; n->nk++; } for (int i = 0; i < NH; i++) n->pw[j + 1][i] = 2 * (signed char)*w++; }
   return 1;
 }
 #ifndef NN_REF
@@ -367,7 +374,7 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
       if (P[P_HPR] && depth <= 4 && sc[i] < -P[P_HPR] * 100 * depth) continue;
       if (depth <= P[P_FUT_D] && sc[i] < (1 << 24) && seval + P[P_FUT_M] * (depth + 1) <= alpha) continue;
     }
-    if (P[P_SE] && depth >= P[P_SE] && ply > 0 && k == ttm && !excl && !ext1 && (ttf & 2) && ttd >= depth - 3 && tts < MATE_TH && tts > -MATE_TH) { // extensão singular
+    if (P[P_SE] && depth >= P[P_SE] && ply > 0 && k == ttm && !excl && !ext1 && (ttf & 2) && ttd >= depth - P[P_SE_D] && tts < MATE_TH && tts > -MATE_TH) { // extensão singular
       int sb = tts - P[P_SE_M] * depth / 8; e->excl[ply] = k;
       int r = search(e, sb - 1, sb, (depth - 1) / 2, ply, 0, cut);
       e->excl[ply] = 0; if (e->stop) return 0;
@@ -385,8 +392,8 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
       int r = 0;
       if (quiet && depth >= 3 && seen > 1 + pv) {
         r = e->lmr[depth > 63 ? 63 : depth][seen > 63 ? 63 : seen];
-        if (sc[i] >= 1 << 25) r -= 1024; else r -= sc[i] * P[P_HISTR] / 256;
-        if (pv) r -= P[P_LMR_PV]; if (P[P_TTPV] && te && (tc.fl & 3) == 3) r -= P[P_TTPV]; if (P[P_CUTC] && e->cutc[ply + 1] > 2) r += P[P_CUTC]; if (P[P_LMRA] && seval + P[P_LMRA] < alpha) r += 512; if (cut) r += 512; if (!improving) r += 256; if (P[P_LMRT] && thr2) r += P[P_LMRT];
+        if (sc[i] >= 1 << 25) r -= P[P_LKIL]; else r -= sc[i] * P[P_HISTR] / 256;
+        if (pv) r -= P[P_LMR_PV]; if (P[P_TTPV] && te && (tc.fl & 3) == 3) r -= P[P_TTPV]; if (P[P_CUTC] && e->cutc[ply + 1] > 2) r += P[P_CUTC]; if (P[P_LMRA] && seval + P[P_LMRA] < alpha) r += 512; if (cut) r += P[P_LCUT]; if (!improving) r += P[P_LIMP]; if (P[P_LMRT] && thr2) r += P[P_LMRT];
         r = r < 0 ? 0 : r >> 10; if (r > nd - 1) r = nd - 1; if (r < 0) r = 0;
       }
       v = -search(e, -alpha - 1, -alpha, nd - r, ply + 1, 0, r ? 1 : !cut);
@@ -431,7 +438,7 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
 
 // ---------- raiz ----------
 void eng_defaults(Engine *e) {
-  static const int d[NPAR] = {[P_LMR_A] = 30, [P_LMR_B] = 260, [P_IIR] = 0, [P_REP2] = 1, [P_HISTR] = 16, [P_LMR_PV] = 512, [P_SE_M] = 16, [P_CH] = 1, [P_PC_R] = 2, [P_PC_M] = 40, [P_RFP_D] = 6, [P_RFP_M] = 20, [P_FUT_D] = 3, [P_FUT_M] = 30, [P_ASP] = 12, [P_SE] = 6, [P_NEG] = 1, [P_LMRT] = 512, [P_RAZ] = 80, [P_HB] = 16, [P_TB] = 1};
+  static const int d[NPAR] = {[P_LMR_A] = 30, [P_LMR_B] = 260, [P_IIR] = 0, [P_REP2] = 1, [P_HISTR] = 16, [P_LMR_PV] = 512, [P_SE_M] = 16, [P_CH] = 1, [P_PC_R] = 2, [P_PC_M] = 40, [P_RFP_D] = 6, [P_RFP_M] = 20, [P_FUT_D] = 3, [P_FUT_M] = 30, [P_ASP] = 12, [P_SE] = 6, [P_NEG] = 1, [P_LMRT] = 512, [P_RAZ] = 80, [P_HB] = 16, [P_TB] = 1, [P_LCUT] = 512, [P_LIMP] = 256, [P_LKIL] = 1024, [P_SE_D] = 3};
   for (int i = 0; i < NPAR; i++) e->par[i] = d[i];
 }
 void set_root(Engine *e, const Pos *p, int gply) { e->pos[0] = *p; e->pos[0].key = pos_key(p); e->gply = gply; e->accOk[0] = 0; e->hk[e->hp++] = e->pos[0].key; }

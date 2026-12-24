@@ -1,11 +1,12 @@
 // Partidas inteiras no app publicado (docs/): as pretas seguem a seta verde; as vermelhas são outro motor com tempo fixo.
 // uso: node tests/ui_partidas.js <partidas> <ms das vermelhas> <motor.wasm das vermelhas> [semente] [saida.jsonl]
+// REDEV=arquivo: rede das vermelhas (padrão motor/rede.bin)
 // nas partidas normais os 2 primeiros lances das vermelhas são ao acaso (para variar); SEM_ACASO=1 desliga
 const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
 const D = require('../engine.js'), W = require('../src/wasm.js'), [, , nG = '2', msR = '1000', wR = path.join(__dirname, '../motor/dama.wasm'), seed0 = '1', outF] = process.argv;
 (async () => {
   const root = path.join(__dirname, '../docs'), port = 8940 + (+seed0 % 50); const srv = http.createServer((q, r) => { let f = q.url.split('?')[0]; if (f === '/') f = '/index.html'; try { const b = fs.readFileSync(root + f); r.writeHead(200, { 'content-type': f.endsWith('js') ? 'text/javascript' : f.endsWith('html') ? 'text/html' : 'application/octet-stream' }); r.end(b); } catch (e) { r.writeHead(404); r.end(); } }).listen(port);
-  const rd = f => new Uint8Array(fs.readFileSync(f)), R = W.createWasmEngine(D, rd(wR), rd(path.join(__dirname, '../motor/rede.bin')), { ttBits: 18 }); R.tbLoad(rd(path.join(__dirname, '../motor/finais.bin')));
+  const rd = f => new Uint8Array(fs.readFileSync(f)), R = W.createWasmEngine(D, rd(wR), rd(process.env.REDEV || path.join(__dirname, '../motor/rede.bin')), { ttBits: 18 }); R.tbLoad(rd(path.join(__dirname, '../motor/finais.bin')));
   let sd = +seed0 * 7919; const rnd = n => { sd = (Math.imul(sd, 1103515245) + 12345) & 0x7fffffff; return (sd >> 8) % n; };
   const br = await chromium.launch(), p = await (await br.newContext({ viewport: { width: 412, height: 915 } })).newPage(), errs = []; p.on('pageerror', e => errs.push(String(e)));
   await p.goto(`http://localhost:${port}/`); await p.waitForTimeout(2500); const c = [0, 0, 0], tempos = []; let mudou = 0;

@@ -7,7 +7,7 @@
 #include <pthread.h>
 #include <math.h>
 #include <time.h>
-static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA","TB","TMD","TMH"};
+static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA","TB","TMD","TMH","LCUT","LIMP","LKIL","SE_D"};
 static Engine *eng_new(int bits) {
   Engine *e = aligned_alloc(64, (sizeof(Engine) + 63) & ~63ul); memset(e, 0, sizeof *e);
   e->ttMask = (1u << bits) - 1; e->tt = aligned_alloc(64, sizeof(TTB) << bits); memset(e->tt, 0, sizeof(TTB) << bits); eng_defaults(e); return e;
@@ -77,6 +77,40 @@ static void *match_thread(void *x) {
     }
   }
   return 0;
+}
+// ---- ajuste automático dos parâmetros da busca (SPSA) ----
+// spsa rede pares nós threads semente "NOME:início:passo:mín:máx,..." : cada par joga (valor + passo) x (valor - passo) e anda na direção de quem venceu
+typedef struct { int idx; double v, c, lo, hi; } SP;
+typedef struct { const Net *n; SP *p; int np, pairs, nodes, bits; int *next; double *acc; pthread_mutex_t *mu; u64 seed; double R; } SA;
+static double play_pair(Engine *e[2], Engine *j, u64 s, int nodes) { // pontos do motor 0 (0..2) numa abertura ao acaso, cores trocadas
+  Pos st; int nOpen; double tot = 0;
+  for (;;) { initial(&st, rn(&s) & 1); nOpen = 6 + rn(&s) % 4; int ok = 1; Move m[MAXMOVES]; for (int i = 0; i < nOpen; i++) { int n = gen(&st, m); if (!n) { ok = 0; break; } Pos q; make(&st, &m[rn(&s) % n], &q); st = q; }
+    if (!ok || has_cap(&st, st.side) || has_cap(&st, st.side ^ 1)) continue;
+    eng_clear(e[0]); e[0]->hp = 0; set_root(e[0], &st, nOpen); start_search(e[0], 0, 20000, 60, 0, 1); step_search(e[0], 0); if (abs(e[0]->score) < 35) break; }
+  for (int c = 0; c < 2; c++) {
+    eng_clear(e[0]); eng_clear(e[1]); Pos p = st; u64 hk[300]; int nk = 0, w = 0;
+    for (int ply = nOpen;; ply++) {
+      memcpy(j->hk, hk, nk * 8); j->hp = nk; set_root(j, &p, ply); if (game_over(j, &w)) break;
+      if (TBD && !p.kc && __builtin_popcount(p.c[0] | p.c[1]) <= TB_MAX && !has_cap(&p, p.side)) { int v = tb_probe(&p); w = v == 1 ? 0 : (v == 2) == (p.side == 0) ? 1 : -1; break; }
+      hk[nk++] = p.key; Move m[MAXMOVES]; int n = gen(&p, m); Move b = m[0];
+      if (n > 1) { Engine *g = e[(p.side == c) ? 0 : 1]; memcpy(g->hk, hk, (nk - 1) * 8); g->hp = nk - 1; set_root(g, &p, ply); start_search(g, 0, nodes, 99, 0, 1); step_search(g, 0); b = g->mv[MAXPLY][0]; if (abs(g->score) > MATE_TH) { w = (g->score > 0) == (p.side == 0) ? 1 : -1; break; } }
+      Pos q; make(&p, &b, &q); p = q;
+    }
+    tot += ((c == 0 ? w : -w) + 1) / 2.0;
+  }
+  return tot;
+}
+static void *spsa_thread(void *x) {
+  SA *a = x; Engine *e[2], *j = eng_new(4); for (int i = 0; i < 2; i++) { e[i] = eng_new(a->bits); e[i]->net = a->n; }
+  for (;;) {
+    int d[32]; double v[32]; pthread_mutex_lock(a->mu); int t = (*a->next)++; for (int i = 0; i < a->np; i++) v[i] = a->p[i].v; pthread_mutex_unlock(a->mu); if (t >= a->pairs) return 0;
+    u64 s = a->seed + t * 0x9E3779B97F4A7C15ull + 777; for (int i = 0; i < 20; i++) rn(&s); double fr = (double)t / a->pairs, ck = pow((t + 1.0) / a->pairs, -0.101), rk = a->R * pow((0.1 + 1) / (0.1 + fr), 0.602);
+    for (int i = 0; i < a->np; i++) { SP *p = &a->p[i]; d[i] = rn(&s) & 1 ? 1 : -1; for (int k = 0; k < 2; k++) { double y = v[i] + (k ? -1 : 1) * d[i] * p->c * ck; y = y < p->lo ? p->lo : y > p->hi ? p->hi : y; e[k]->par[p->idx] = (int)floor(y + (rn(&s) % 1000) / 1000.0); } }
+    double r = play_pair(e, j, s, a->nodes) - 1; // -1..1
+    pthread_mutex_lock(a->mu); for (int i = 0; i < a->np; i++) { SP *p = &a->p[i]; p->v += rk * r * d[i] * p->c * ck; p->v = p->v < p->lo ? p->lo : p->v > p->hi ? p->hi : p->v; }
+    if ((t + 1) % (a->pairs / 20 + 1) == 0) { printf("%d:", t + 1); for (int i = 0; i < a->np; i++) printf(" %s=%.1f", PN[a->p[i].idx], a->p[i].v); printf("\n"); fflush(stdout); }
+    pthread_mutex_unlock(a->mu);
+  }
 }
 // ---- livro de aberturas ----
 // Expansão por custo: expande primeiro as posições a que se chega com menos erro dos dois lados; a nota sobe dos filhos para os pais.
@@ -153,6 +187,15 @@ int main(int c, char **v) {
     double m = s1 / a.pairs, sd = sqrt((s2 / a.pairs - m * m) / a.pairs); 
 #define ELO(p) ((p) <= 0.0005 ? -999. : (p) >= 0.9995 ? 999. : -400 * log10(1 / (p) - 1))
     printf("+%d =%d -%d  %.1f%%  Elo %+.0f [%+.0f %+.0f]  prof %.1f/%.1f  nós/lance %.0fk/%.0fk  %.0fs\n", w, d, l, m * 100, ELO(m), ELO(m - 1.96 * sd), ELO(m + 1.96 * sd), dep[0] / cnt[0], dep[1] / cnt[1], nn[0] / 1e3 / cnt[0], nn[1] / 1e3 / cnt[1], wall() - t); return 0; }
+  if (c > 4 && !strcmp(v[1], "evrec")) { // evrec rede dados n: avaliação de cada posição do arquivo; confere a soma incremental num passeio ao acaso
+    Engine *e = eng_new(4); e->net = load_net(v[2]); FILE *f = fopen(v[3], "rb"); Rec r; u64 s = 5; int bad = 0, nw = 0;
+    for (int i = 0; i < atoi(v[4]) && fread(&r, 24, 1, f) == 1; i++) { Pos p = {{r.bm | r.bk, r.rm | r.rk}, r.bk | r.rk, r.side, r.kc, 0}; p.key = pos_key(&p); e->hp = 0; set_root(e, &p, 0); printf("%d\n", nn_eval(e, 0));
+      for (int k = 1; k < 40; k++) { Move m[MAXMOVES]; int n = gen(&e->pos[k - 1], m); if (!n) break; make(&e->pos[k - 1], &m[rn(&s) % n], &e->pos[k]); e->accOk[k] = 0; if (rn(&s) % 3 == 0) continue; int a = nn_eval(e, k); Pos t = e->pos[k]; i16 sv[2][NH]; memcpy(sv, e->acc[k], sizeof sv); u8 ok0 = e->accOk[0]; static Engine *z; if (!z) { z = eng_new(4); z->net = e->net; } z->hp = 0; z->pos[0] = t; z->accOk[0] = 0; (void)ok0; nw++; if (nn_eval(z, 0) != a || memcmp(sv, z->acc[0], sizeof sv)) bad++; } }
+    fprintf(stderr, "%d avaliações incrementais, %d diferentes de refazer do zero\n", nw, bad); return bad > 0; }
+  if (c > 7 && !strcmp(v[1], "spsa")) {
+    static SP p[32]; int np = 0, next = 0, T = atoi(v[5]); char b[2048]; strncpy(b, v[7], 2047); for (char *t = strtok(b, ","); t; t = strtok(0, ",")) { char nm[32]; SP *q = &p[np]; if (sscanf(t, "%31[^:]:%lf:%lf:%lf:%lf", nm, &q->v, &q->c, &q->lo, &q->hi) != 5) return 1; q->idx = -1; for (int i = 0; i < NPAR; i++) if (!strcmp(PN[i], nm)) q->idx = i; if (q->idx < 0) { printf("%s?\n", nm); return 1; } np++; }
+    pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; SA a = {load_net(v[2]), p, np, atoi(v[3]), atoi(v[4]), 15, &next, 0, &mu, strtoull(v[6], 0, 10), c > 8 ? atof(v[8]) : 0.02}; pthread_t th[16]; double t = wall(); for (int i = 0; i < T; i++) pthread_create(&th[i], 0, spsa_thread, &a); for (int i = 0; i < T; i++) pthread_join(th[i], 0);
+    printf("final: "); for (int i = 0; i < np; i++) printf("%s%s=%.0f", i ? "," : "", PN[p[i].idx], p[i].v); printf("   %.0fs\n", wall() - t); return 0; }
   if (c > 6 && !strcmp(v[1], "book")) { book(c, v); return 0; }
   if (c > 1 && !strcmp(v[1], "stab")) { // stab rede nós refnós k n < posições: iterações de cada posição + perda de cada lance que foi o melhor em algum momento
     Net *n = load_net(v[2]); Engine *e = eng_new(19), *r = eng_new(19); e->net = r->net = n; u64 lim = atoll(v[3]), rl = atoll(v[4]); int K = atoi(v[5]), NN = atoi(v[6]), id = 0; char b[64]; int sd, kc, ply;

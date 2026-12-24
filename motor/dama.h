@@ -12,7 +12,7 @@ enum { TBWIN = 29400, WIN = 30000, MATE_TH = 29000, INF_ = 32000, MAXPLY = 128, 
 #ifndef DIM_L
 #define DIM_L 8
 #endif
-enum { NKB = 4, NIN = 144, NH = DIM_H, NB = 32, NL2 = DIM_L, NTL = 9, NPS = 6561, NPMAX = 32768 }; // rede: grupos de entrada (quem tem dama), entradas, neurônios por lado, grupos de saída (nº de peças x quem tem dama), 2ª camada, blocos 4x2, desenhos por bloco
+enum { NKB = 4, NIN = 144, NH = DIM_H, NB = 32, NL2 = DIM_L, NTL = 15, NKP = 8192, NPS = 6561, NPMAX = 32768 }; // rede: grupos de entrada (quem tem dama), entradas, neurônios por lado, grupos de saída (nº de peças x quem tem dama), 2ª camada, blocos 4x2, desenhos por bloco
 enum { QA = 256, QB = 256 };
 
 typedef struct { u32 c[2], k; u8 side, kc; u64 key; } Pos;
@@ -25,12 +25,13 @@ typedef struct {
   _Alignas(64) signed char l1q[NB][NH / 2][4 * NL2]; i32 b1[NB][NL2]; // 2ª camada em 8 bits, em grupos de 4 (viés QA*QB)
   i16 l2[NB][NL2]; i32 b2[NB];                   // saída (logit, escala QA*QB)
   uint16_t pi[NTL][NPS]; int np;                 // desenho das pedras num bloco 4x2 -> linha em pw (0 = nenhuma)
+  uint16_t kp[2][32][4 * 32]; int nk;            // dama (minha/dele) numa casa x outra peça -> linha em pw
   _Alignas(64) i16 pw[NPMAX][NH];
 } Net;
 int net_load(Net *n, const u8 *b, u32 len);      // lê o arquivo da rede (motor/rede.bin); 0 = inválido
 enum { EC = 1 << 14, CK = 1 << 13 }; // cache de avaliações por thread
 
-enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, P_CORR, P_CH2, P_SE2, P_NEG, P_NMP, P_RAZ, P_RFPT, P_HPR, P_LMRT, P_CAPX, P_PROX, P_TTPV, P_DEEP, P_CUTC, P_HB, P_LMRA, P_TB, P_TMD, P_TMH, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
+enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, P_CORR, P_CH2, P_SE2, P_NEG, P_NMP, P_RAZ, P_RFPT, P_HPR, P_LMRT, P_CAPX, P_PROX, P_TTPV, P_DEEP, P_CUTC, P_HB, P_LMRA, P_TB, P_TMD, P_TMH, P_LCUT, P_LIMP, P_LKIL, P_SE_D, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
 
 typedef struct Engine {
   Pos pos[MAXPLY + 2];
