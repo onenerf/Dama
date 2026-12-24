@@ -249,10 +249,14 @@ Lances de todas as partidas: `logs/novo_vs_antigo_50ms.jsonl` e `logs/novo_vs_an
 | 3 ajustes de busca juntos | 40 mil nós | 1000 | +14 (−3…+30) | ver linha seguinte |
 | Rede nova + 3 ajustes | 40 mil nós | 1000 | **+19** (+3…+34) | entrou |
 | Motor novo x publicado (seção 12) | 40 ms | 400 | **+28** (+5…+51) | entrou |
-| Livro x memória de 402 posições, da posição inicial | 100 ms | 300 | **+28** (+5…+51) | entrou |
-| **Versão completa x versão publicada completa**, da posição inicial | 80 ms | 900 | **+28** (+13…+43) | publicada |
+| Livro x memória de 402 posições, da posição inicial | 100 ms | 300 | +28, **só em 7 aberturas** (ver correção) | entrou |
+| **Versão completa x versão publicada completa**, da posição inicial | 80 ms | 900 | +28, **só em 7 aberturas: não prova ganho** (ver correção) | publicada |
 
-O último teste teve +352 =268 −280, em três blocos de 300: +17 (−9…+44), +27 (−1…+55) e +40 (+15…+64). O primeiro bloco sozinho não provava ganho; por isso joguei mais 600 (quantidade fixada antes de começá-los) e a conta usa todos os 900. Como a decisão de continuar veio depois de ver o primeiro bloco, o intervalo é um pouco otimista. Lances em `logs/v13_completa_vs_v12_completa_80ms*.jsonl`.
+**Correção (24/12):** os torneios "da posição inicial" tinham um defeito. O programa passava pelas 49 aberturas de 7 em 7 e só usava 7 delas; em duas, as vermelhas já entregavam uma peça. As partidas eram parecidas demais para a margem publicada (+13…+43) valer.
+- Versão completa x publicada: +352 =268 −280 em 900 partidas. Contando por abertura (7 grupos), +28 com margem de **−18 a +75**: não prova ganho.
+- Livro x memória de 402: por abertura, +28 (+16…+40), mas só para essas 7 aberturas.
+- Continuam valendo os testes com aberturas variadas: rede nova + busca, +19 (+3…+34), e motor novo x publicado, +28 (+5…+51).
+- O programa agora usa 386 aberturas equilibradas e diferentes (`tests/openings_inicio.json`).
 
 **Aprendizado com o livro** (`tests/learn_livro.js todas`, 49 aberturas, 98 partidas por ciclo): 45,4% → 69,9% → 80,1% → 80,1%.
 

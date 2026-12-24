@@ -29,7 +29,7 @@ typedef struct {
 #define NET_FILE offsetof(Net, l1q)
 enum { EC = 1 << 14, CK = 1 << 13 }; // cache de avaliações por thread
 
-enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, P_CORR, P_CH2, P_SE2, P_NEG, P_NMP, P_RAZ, P_RFPT, P_HPR, P_LMRT, P_CAPX, P_PROX, P_TTPV, P_DEEP, P_CUTC, P_HB, P_LMRA, P_TB, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
+enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, P_CORR, P_CH2, P_SE2, P_NEG, P_NMP, P_RAZ, P_RFPT, P_HPR, P_LMRT, P_CAPX, P_PROX, P_TTPV, P_DEEP, P_CUTC, P_HB, P_LMRA, P_TB, P_TMD, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
 
 typedef struct Engine {
   Pos pos[MAXPLY + 2];

@@ -142,7 +142,7 @@ const TURN_MS_B = 12000, TURN_MS_R = 15000; // pretas 12 s, vermelhas 15 s
 const ARROW_MIN_DEPTH = 14, ARROW_MAX_WAIT_MS = 400;
 // "pode jogar": o mesmo lance ficou em 1º por 4 níveis seguidos de profundidade, a nota não caiu e já foram vistas posições suficientes;
 // depois de READY_SOFT_MS bastam 2 níveis; só as posições realmente difíceis vão até READY_MAX_MS. Medido com "tool match" e as opções TM/TMN (RELATORIO, seção 12)
-const READY_STABLE = 4, READY_DROP = 15, READY_NODES = 2e6, READY_DEEP = 20, READY_SOFT_MS = 4000, READY_MAX_MS = 7000; // READY_DEEP: já conhecida a fundo (memória ou tempo das vermelhas)
+const READY_STABLE = 4, READY_DROP = 15, READY_NODES = 8e6, READY_DEEP = 24, READY_KNOWN = 20, READY_SOFT_MS = 4000, READY_MAX_MS = 7000; // READY_KNOWN: basta esta profundidade se ela veio quase sem cálculo (posição do livro, da memória ou já estudada no tempo das vermelhas)
 
 // ---------- preferências ----------
 const prefs = (() => { try { return JSON.parse(localStorage.getItem('dama.prefs') || '{}') || {}; } catch (e) { return {}; } })();
@@ -421,14 +421,15 @@ function setReady() {
 // confirma quando o lance se manteve por vários níveis de profundidade sem a nota cair
 function checkReady(i) {
   const s = st.stab, n = backend.n;
-  if (!s.depth && i.depth >= READY_DEEP) s.key = i.bestKey, s.from = i.depth - READY_STABLE; // primeira notícia já funda: posição conhecida (livro ou memória)
+  if (i.depth >= READY_KNOWN && i.nodes <= 1.5e5) s.known = true;
+  if (!s.depth && i.depth >= READY_KNOWN) s.key = i.bestKey, s.from = i.depth - READY_STABLE; // primeira notícia já funda: posição conhecida (livro ou memória)
   if (i.depth !== s.depth) { s.drop = s.depth ? s.score - i.score : 0; s.score = i.score; s.depth = i.depth; if (i.bestKey !== s.key) { s.key = i.bestKey; s.from = i.depth; } }
   else if (i.bestKey !== s.key) { s.key = i.bestKey; s.from = i.depth; }
   // memória compartilhada: vale a contagem do próprio núcleo mais fundo; dividida: a do conjunto
-  const own = i.stable || 0, stable = backend.shared ? own : i.depth >= READY_DEEP ? Math.max(own, i.depth - s.from) : i.depth - s.from, drop = backend.shared ? i.drop : s.drop;
+  const own = i.stable || 0, stable = backend.shared ? own : i.depth >= READY_KNOWN ? Math.max(own, i.depth - s.from) : i.depth - s.from, drop = backend.shared ? i.drop : s.drop;
   if (i.nMoves === 1) return true;
   if (i.depth < ARROW_MIN_DEPTH || drop > READY_DROP) return false;
-  if (stable >= READY_STABLE) return i.depth >= READY_DEEP || i.nodes >= READY_NODES * (n + 1) / 2;
+  if (stable >= READY_STABLE) return i.depth >= (s.known ? READY_KNOWN : READY_DEEP) || i.nodes >= READY_NODES * (n + 1) / 2;
   return stable >= 2 && performance.now() - st.turnStart >= READY_SOFT_MS;
 }
 function startThinking() {

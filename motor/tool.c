@@ -7,7 +7,7 @@
 #include <pthread.h>
 #include <math.h>
 #include <time.h>
-static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA","TB"};
+static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA","TB","TMD"};
 static Engine *eng_new(int bits) {
   Engine *e = aligned_alloc(64, (sizeof(Engine) + 63) & ~63ul); memset(e, 0, sizeof *e);
   e->ttMask = (1u << bits) - 1; e->tt = aligned_alloc(64, sizeof(TTB) << bits); memset(e->tt, 0, sizeof(TTB) << bits); eng_defaults(e); return e;
@@ -145,7 +145,7 @@ int main(int c, char **v) {
     double t = wall(); for (int i = 0; i < T; i++) { a[i] = (GA){i, games, nodes, 14, n, c > 6 ? v[6] : "", o, &mu, &done, (u64)time(0) * 1000003}; pthread_create(&th[i], 0, gen_thread, &a[i]); } for (int i = 0; i < T; i++) pthread_join(th[i], 0);
     printf("%d partidas, %ld posições, %.0fs\n", games, ftell(o) / 24, wall() - t); fclose(o); return 0; }
   if (c > 1 && !strcmp(v[1], "match")) { // match redeA opA redeB opB pares ms|nNós threads semente
-    MA a = {{load_net(v[2]), load_net(v[4])}, {v[3], v[5]}, 0, 0, atoi(v[6]), 16}; if (v[7][0] == 'n') a.nodes = atoi(v[7] + 1); else a.ms = atof(v[7]);
+    MA a = {{load_net(v[2]), load_net(v[4])}, {v[3], v[5]}, 0, 0, atoi(v[6]), getenv("BITS") ? atoi(getenv("BITS")) : 16}; if (v[7][0] == 'n') a.nodes = atoi(v[7] + 1); else a.ms = atof(v[7]);
     int T = c > 8 ? atoi(v[8]) : 4, next = 0; a.seed = c > 9 ? strtoull(v[9], 0, 10) : 1; int *res = calloc(a.pairs * 2, 4); pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; u64 nn[2] = {0}; double dep[2] = {0}; long cnt[2] = {0}; a.next = &next; a.res = res; a.mu = &mu; a.nn = nn; a.dep = dep; a.cnt = cnt;
     pthread_t th[16]; double t = wall(); for (int i = 0; i < T; i++) pthread_create(&th[i], 0, match_thread, &a); for (int i = 0; i < T; i++) pthread_join(th[i], 0);
     int w = 0, d = 0, l = 0; double s1 = 0, s2 = 0; for (int i = 0; i < a.pairs; i++) { double x = 0; for (int k = 0; k < 2; k++) { int r = res[i * 2 + k]; if (r > 0) w++; else if (r < 0) l++; else d++; x += (r + 1) / 2.0; } x /= 2; s1 += x; s2 += x * x; }

@@ -457,7 +457,7 @@ int step_search(Engine *e, double slice) {
     if (e->stop) { if (bi > 0 && e->done) { front(e, bi); e->score = a; } break; }
     front(e, bi); e->drop = e->done ? e->score - a : 0; e->score = a; e->done = d; e->depth++;
     { int k = mk(&mv[0]) + 1; e->stable = k == e->lastKey ? e->stable + 1 : 0; e->lastKey = k; u64 it = e->nodes - it0; e->eff = it ? (int)(bn * 100 / it) : 0; }
-    if (e->par[P_TM] && d >= 14 && e->drop <= 15 && ((e->stable >= e->par[P_TM] && e->nodes >= (u64)e->par[P_TMN] * 1000) || (e->par[P_TM2] && e->stable >= 2 && e->nodes >= (u64)e->par[P_TM2] * 1000))) e->depth = e->maxDepth + 1; // lance confirmado
+    if (e->par[P_TM] && d >= 14 && e->drop <= 15 && ((e->stable >= e->par[P_TM] && (e->nodes >= (u64)e->par[P_TMN] * 1000 || (e->par[P_TMD] && d >= e->par[P_TMD]))) || (e->par[P_TM2] && e->stable >= 2 && e->nodes >= (u64)e->par[P_TM2] * 1000))) e->depth = e->maxDepth + 1; // lance confirmado
 #ifdef __wasm__
     js_iter();
 #endif
