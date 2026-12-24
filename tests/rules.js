@@ -32,11 +32,24 @@ pos({ e5: -1, f6: 1 }, -1);
 ms = e.legalMoves();
 ok(ms.length === 1 && D.moveStr(ms[0]) === 'e5xg7', 'pedra vermelha captura para trás: ' + strs(ms).join(' '));
 
-console.log('3/4. Promoção no meio da captura: parar OU continuar como dama');
-// com continuação disponível, a maioria obriga a continuar como dama
+console.log('3/4. Pedra que chega à última fileira comendo: vira dama e a jogada termina');
+// mesmo que a dama nova pudesse comer mais
 pos({ b6: 1, c7: -1, f6: -1 }, 1);
 ms = e.legalMoves();
-ok(!strs(ms).includes('b6xd8(D)') && ms.length > 0 && ms.every(m => m.caps.length === 2 && m.promo), 'pode continuar: tem que continuar como dama (maioria): ' + strs(ms).join(' '));
+ok(ms.length === 1 && D.moveStr(ms[0]) === 'b6xd8(D)', 'pretas: come 1, vira dama e para, mesmo com f6 à mão: ' + strs(ms).join(' '));
+e.playMove(ms[0]);
+ok(e.side === -1 && e.board[S('d8')] === 2 && e.board[S('f6')] === -1 && e.board[S('c7')] === 0, 'a vez passa para as vermelhas e f6 continua no tabuleiro');
+// caso relatado: come 2, vira dama e ainda haveria mais 2 para comer (pretas e vermelhas)
+pos({ f4: 1, e5: -1, c7: -1, f6: -1, h2: -1 }, 1);
+ms = e.legalMoves();
+ok(ms.length === 1 && D.moveStr(ms[0]) === 'f4xd6xb8(D)', 'pretas: come 2, vira dama e para: ' + strs(ms).join(' '));
+pos({ c5: -1, d4: 1, f2: 1, c3: 1, a7: 1 }, -1);
+ms = e.legalMoves();
+ok(ms.length === 1 && D.moveStr(ms[0]) === 'c5xe3xg1(D)', 'vermelhas: come 2, vira dama e para: ' + strs(ms).join(' '));
+// a maioria conta só até a promoção: outra pedra que come 2 obriga, mesmo que a promoção "renderia" 3 com a dama
+pos({ b6: 1, c7: -1, g5: -1, g3: -1, a3: 1, b4: -1, d6: -1 }, 1);
+ms = e.legalMoves();
+ok(ms.every(m => m.from === S('a3') && m.caps.length === 2), 'maioria conta só as peças até a promoção: ' + strs(ms).join(' '));
 // sem continuação: para e vira dama
 pos({ b6: 1, c7: -1, h2: -1 }, 1);
 ms = e.legalMoves();

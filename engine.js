@@ -180,7 +180,7 @@
       return false;
     }
 
-    function kingCap(sq, promo) {
+    function kingCap(sq) {
       let found = false;
       for (let d = 0; d < 4; d++) {
         const base = (sq * 4 + d) * 8, len = RAYLEN[sq * 4 + d];
@@ -198,8 +198,8 @@
         for (let j = k1; j < len && b[RAY[base + j]] === 0; j++) {
           const t = RAY[base + j];
           pathSq[capN - 1] = t;
-          if (anyCont) { if (kingCanCap(t)) kingCap(t, promo); }
-          else addMove(t, promo);
+          if (anyCont) { if (kingCanCap(t)) kingCap(t); }
+          else addMove(t, 0);
         }
         capN--; mark[e] = 0;
       }
@@ -218,8 +218,7 @@
         found = true;
         mark[n1] = 1; capSq[capN] = n1; pathSq[capN] = n2; capN++;
         if ((n2 >> 3) === promoRow) {
-          addMove(n2, 1);                       // para e vira dama
-          if (kingCanCap(n2)) kingCap(n2, 1);   // ou continua como dama
+          addMove(n2, 1);                       // chegou à última fileira: vira dama e a jogada termina, mesmo que a dama pudesse comer mais
         } else manCap(n2);
         capN--; mark[n1] = 0;
       }
@@ -248,7 +247,7 @@
           b[sq] = p;
         } else {
           gFrom = sq; b[sq] = 0; capN = 0;
-          kingCap(sq, 0);
+          kingCap(sq);
           b[sq] = p;
         }
       }

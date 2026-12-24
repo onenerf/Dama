@@ -58,19 +58,18 @@ const path = require('path');
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ c3: 1, d4: -1, h8: -2, a1: 1 }));
   await page.waitForTimeout(600);
   ok(await arrowCount() === 1, 'lance único: seta imediata');
-  // promoção no meio da captura: com continuação, a maioria obriga a continuar como dama
+  // pedra chega à última fileira comendo: vira dama e a jogada termina, mesmo podendo comer mais (vale para as duas cores)
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ b6: 1, c7: -1, f6: -1, a1: 1, h4: -1 }));
   await page.waitForTimeout(200);
   await tap(S('b6')); await tap(S('d8'));
   await page.waitForTimeout(100);
-  ok(await page.evaluate(() => window.__dama.rules.side) === 1, 'promoção com continuação: o lance ainda não terminou');
   await shot('ui_promo');
-  await tap(S('d8'));
+  ok(await page.evaluate(() => window.__dama.rules.side === -1 && window.__dama.rules.board[59] === 2 && window.__dama.rules.board[45] === -1), 'pretas: vira dama, a jogada termina e a vez passa para as vermelhas');
+  await page.evaluate(b => window.__dama.loadPosition(b, -1), B({ c5: -1, d4: 1, f2: 1, c3: 1, a7: 1, h8: -1 }));
+  await page.waitForTimeout(200);
+  await tap(S('c5')); await tap(S('e3')); await tap(S('g1'));
   await page.waitForTimeout(100);
-  ok(await page.evaluate(() => window.__dama.rules.side) === 1, 'tocar na dama não encerra (parar não é permitido: maioria)');
-  await tap(S('g5'));
-  await page.waitForTimeout(100);
-  ok(await page.evaluate(() => window.__dama.rules.board[38] === 2 && window.__dama.rules.board[45] === 0 && window.__dama.rules.board[50] === 0), 'continua capturando como dama (casa a casa)');
+  ok(await page.evaluate(() => window.__dama.rules.side === 1 && window.__dama.rules.board[6] === -2 && window.__dama.rules.board[18] === 1), 'vermelhas: come 2, vira dama, a jogada termina e a vez passa para as pretas');
   // sem continuação: para e vira dama
   await page.evaluate(b => window.__dama.loadPosition(b, 1), B({ b6: 1, c7: -1, h2: -1, a1: 1, h4: -1 }));
   await page.waitForTimeout(200);

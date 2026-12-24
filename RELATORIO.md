@@ -15,7 +15,7 @@ Ambiente de teste: Xeon 2,1 GHz, 4 vCPU, Node 22, Chromium (Playwright). **Nada 
 | Dama captura 4 passando pela casa de origem (f4xc7xa5xd2xh6) | ✅ |
 | Pedra faz anel de 4 capturas e volta à origem | ✅ |
 | Pedra captura para trás (pretas e vermelhas) | ✅ |
-| Pedra promove e para / promove e continua como dama (parar só vale se não der para continuar, pela maioria) | ✅ |
+| Pedra que chega à última fileira comendo vira dama e **a jogada termina ali**, mesmo que a dama pudesse comer mais (regra corrigida em 24/12, seção 14) | ✅ |
 | Lei da maioria: obrigatório capturar o maior número de peças, inclusive contra uma captura que promove; empate no número = escolha livre | ✅ |
 | Dama não para no meio; só pousos que continuam | ✅ |
 | Peça capturada não é saltada 2× e bloqueia até o fim do lance | ✅ |
@@ -117,7 +117,7 @@ NODE_PATH=$(npm root -g) node tests/ui.js   # testes da interface
 - **Ganho com mais tempo:** 400 ms contra 100 ms por lance deu +72 =17 −31, **+124 Elo** (IC +78…+174, 120 partidas).
   - A força ainda cresce muito com o tempo, então os torneios de 50 ms subestimam o motor do app (15 s).
   - O mesmo resultado mostra que mais velocidade (WASM, otimização) ainda renderia força.
-- **Sem comparação externa:** não existe outro motor com exatamente estas regras (parar ou continuar na promoção, fim por pontos). Por isso não há Elo absoluto nem comparação com Kallisto e similares.
+- **Sem comparação externa:** não existe outro motor com exatamente estas regras (lei da maioria com a promoção encerrando a captura, fim por pontos). Por isso não há Elo absoluto nem comparação com Kallisto e similares.
 
 ## 8. Versão atual (memória + velocidade) — MEDIDO salvo indicação
 - **Relógio:** pretas 12 s por lance, vermelhas 15 s. O motor só sugere (seta); nunca joga sozinho.
@@ -264,3 +264,10 @@ O último teste teve +352 =268 −280, em três blocos de 300: +17 (−9…+44),
 - Deixar a derrota corrigir as notas do livro mesmo com menos profundidade: 223,5 x 225,5 pontos em 294 partidas. Sem ganho, retirado.
 
 **Leitura:** os ganhos por rede e por busca estão ficando pequenos. O desenho atual está perto do limite; saltos grandes exigiriam outra arquitetura ou muito mais dados.
+
+## 14. Correção de regra: virar dama encerra a jogada
+- **Relatado pelo usuário:** a pedra comia, virava dama e o app obrigava a dama nova a continuar comendo. O certo: ao chegar à última fileira a pedra vira dama e a vez passa, para as duas cores. A maioria conta só as peças comidas até ali.
+- **Corrigido em:** `engine.js`, `motor/dama.c`, tela, gerador de referência e testes.
+- **Conferido:** gerador independente (perft 1–7 e 6000 posições ao acaso), motor em C x regras em JS (6863 posições) e toque na tela com as duas cores: 0 diferenças.
+- **Alcance:** em 4996 posições de partidas, a regra errada mudava os lances possíveis até 4 jogadas à frente em 21,7%. As medidas das seções anteriores foram feitas com a regra antiga.
+- **Memória:** as notas guardadas foram calculadas com a regra errada e deixaram de ser usadas (chave v5; as antigas ficam no aparelho, sem uso). O livro foi refeito com a regra certa.

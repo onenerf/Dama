@@ -91,13 +91,13 @@ static void addcap(G *g, int to, int promo) {
   Move *m = &g->o[g->n++]; m->from = g->from; m->to = to; m->promo = promo; m->nc = g->nc; m->cap = g->cap;
 }
 static int kcan(G *g, int s) { for (int d = 0; d < 4; d++) { int e = king_dir(g->occ, g->opp, s, d); if (e >= 0 && !(g->cap >> e & 1)) return 1; } return 0; }
-static void kcap(G *g, int s, int promo) {
+static void kcap(G *g, int s) {
   for (int d = 0; d < 4; d++) {
     int e = king_dir(g->occ, g->opp, s, d); if (e < 0 || (g->cap >> e & 1)) continue;
     g->cap |= 1u << e; g->nc++;
     int any = 0;
-    for (int t = NX[e][d]; t >= 0 && !(g->occ >> t & 1); t = NX[t][d]) if (kcan(g, t)) { any = 1; kcap(g, t, promo); }
-    if (!any) for (int t = NX[e][d]; t >= 0 && !(g->occ >> t & 1); t = NX[t][d]) addcap(g, t, promo);
+    for (int t = NX[e][d]; t >= 0 && !(g->occ >> t & 1); t = NX[t][d]) if (kcan(g, t)) { any = 1; kcap(g, t); }
+    if (!any) for (int t = NX[e][d]; t >= 0 && !(g->occ >> t & 1); t = NX[t][d]) addcap(g, t, 0);
     g->cap &= ~(1u << e); g->nc--;
   }
 }
@@ -107,7 +107,7 @@ static void mcap(G *g, int s) {
     int e = NX[s][d]; if (e < 0 || !(g->opp >> e & 1) || (g->cap >> e & 1)) continue;
     int t = NX[e][d]; if (t < 0 || (g->occ >> t & 1)) continue;
     any = 1; g->cap |= 1u << e; g->nc++;
-    if ((t >> 2) == g->promoRow) { if (kcan(g, t)) kcap(g, t, 1); else addcap(g, t, 1); }
+    if ((t >> 2) == g->promoRow) addcap(g, t, 1); // chegou à última fileira: vira dama e a jogada termina, mesmo que a dama pudesse comer mais
     else mcap(g, t);
     g->cap &= ~(1u << e); g->nc--;
   }
@@ -118,7 +118,7 @@ int gen(const Pos *p, Move *o) {
   if (has_cap(p, s)) {
     G g = {occ, op, o, 0, 1, 0, s ? 0 : 7, 0, 0};
     u32 mc = men & (SW(SW(em) & op) | SE(SE(em) & op) | NW(NW(em) & op) | NE(NE(em) & op));
-    for (u32 x = mc | kings; x; x &= x - 1) { int q = CTZ(x); g.from = q; g.occ = occ & ~(1u << q); if (kings >> q & 1) kcap(&g, q, 0); else mcap(&g, q); }
+    for (u32 x = mc | kings; x; x &= x - 1) { int q = CTZ(x); g.from = q; g.occ = occ & ~(1u << q); if (kings >> q & 1) kcap(&g, q); else mcap(&g, q); }
     return g.n;
   }
   int n = 0, pr = s ? 0 : 7, d0 = s ? 2 : 0;

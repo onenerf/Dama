@@ -7,7 +7,7 @@ function gen(b, side) {
   const caps = [], quiet = [];
   const add = (from, to, set, promo) => { const k = from + ':' + to + ':' + [...set].sort((x, y) => x - y).join(',') + ':' + promo;
     if (!caps.some(m => m.k === k)) caps.push({ k, from, to, caps: [...set], promo }); };
-  function kingSeq(from, sq, set, promo) { // dama: devolve true se capturou algo a partir de sq
+  function kingSeq(from, sq, set) { // dama: devolve true se capturou algo a partir de sq
     let any = false;
     for (const [dr, dc] of DIRS) {
       let r = (sq >> 3) + dr, c = (sq & 7) + dc;
@@ -18,7 +18,7 @@ function gen(b, side) {
       if (!lands.length) continue;
       any = true; set.add(e);
       const cont = lands.filter(t => canKing(t, set));
-      if (cont.length) for (const t of cont) kingSeq(from, t, set, promo); else for (const t of lands) add(from, t, set, promo);
+      if (cont.length) for (const t of cont) kingSeq(from, t, set); else for (const t of lands) add(from, t, set, 0);
       set.delete(e);
     }
     return any;
@@ -38,7 +38,7 @@ function gen(b, side) {
       const e = at((sq >> 3) + dr, (sq & 7) + dc), t = at((sq >> 3) + 2 * dr, (sq & 7) + 2 * dc);
       if (e < 0 || t < 0 || b[e] * side >= 0 || set.has(e) || b[t] !== 0) continue;
       any = true; set.add(e);
-      if ((t >> 3) === (side > 0 ? 7 : 0)) { add(from, t, set, 1); if (canKing(t, set)) kingSeq(from, t, set, 1); }
+      if ((t >> 3) === (side > 0 ? 7 : 0)) { add(from, t, set, 1); } // vira dama e a jogada termina
       else if (!manSeq(from, t, set)) add(from, t, set, 0);
       set.delete(e);
     }
@@ -46,7 +46,7 @@ function gen(b, side) {
   }
   for (let q = 0; q < 64; q++) {
     const p = b[q]; if (p * side <= 0) continue;
-    b[q] = 0; if (Math.abs(p) === 1) manSeq(q, q, new Set()); else kingSeq(q, q, new Set(), 0); b[q] = p;
+    b[q] = 0; if (Math.abs(p) === 1) manSeq(q, q, new Set()); else kingSeq(q, q, new Set()); b[q] = p;
   }
   if (caps.length) { const mx = Math.max(...caps.map(m => m.caps.length)); return caps.filter(m => m.caps.length === mx); }
   for (let q = 0; q < 64; q++) {

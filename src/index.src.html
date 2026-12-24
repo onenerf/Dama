@@ -201,8 +201,8 @@ function fallbackBackend(onMsg) {
 
 // ---------- memória de aprendizado (fica no aparelho, entre partidas) ----------
 // Cada entrada: [chave1, chave2, nota, profundidade, lance]. O motor consulta essa memória em toda a busca.
-// v4: motor novo com rede neural; notas do motor antigo eram piores e em outra escala, por isso são descartadas
-const MEM_KEY = 'dama.memoria.v4', MEM_MAX = 40000, LEARN_MS = 1500;
+// v5: a pedra que vira dama comendo encerra a jogada; as notas da v4 foram calculadas com a regra errada e não são usadas (ficam guardadas no aparelho)
+const MEM_KEY = 'dama.memoria.v5', MEM_MAX = 40000, LEARN_MS = 1500;
 const mem = new Map();
 try { localStorage.removeItem('dama.memoria.v1'); localStorage.removeItem('dama.memoria.v2'); localStorage.removeItem('dama.memoria.v3'); } catch (e) {}
 (() => { try { const a = JSON.parse(localStorage.getItem(MEM_KEY) || '[]'); for (let i = 0; i + 4 < a.length; i += 5) mem.set(a[i] + ',' + a[i + 1], a.slice(i, i + 5)); } catch (e) {} })();
@@ -268,8 +268,6 @@ function render() {
       movingTo = st.prefix[st.prefix.length - 1];
       const cand = candidates();
       if (cand.length) cand[0].caps.slice(0, st.prefix.length).forEach(c => capturing.add(c));
-      const promoRow = movingPiece > 0 ? 7 : 0;
-      if (Math.abs(movingPiece) === 1 && st.prefix.some(s => (s >> 3) === promoRow)) movingPiece *= 2;
       b[movingTo] = movingPiece;
     }
     const [x, y] = sqXY(st.prefix.length ? movingTo : st.sel);
@@ -295,10 +293,6 @@ function render() {
   if (st.sel !== null) {
     const nexts = nextSquares();
     nexts.forEach(t => { const [x, y] = sqXY(t); el('circle', { cx: x, cy: y, r: 15, fill: st.legal[0] && st.legal[0].caps.length ? 'var(--cap)' : 'var(--dot)' }, svg); });
-    if (st.prefix.length && completeMove()) { // pode parar aqui (promoção no meio da captura)
-      const [x, y] = sqXY(movingTo);
-      el('circle', { cx: x, cy: y, r: 46, fill: 'none', stroke: 'var(--dot)', 'stroke-width': 6 }, svg);
-    }
   }
   if (st.arrowShown && st.arrowMove) drawArrow(st.arrowMove, st.pulse);
   st.pulse = false;
@@ -346,15 +340,11 @@ svg.addEventListener('click', ev => {
     const nexts = nextSquares();
     if (nexts.has(sq)) {
       st.prefix.push(sq);
-      const cand = candidates();
       const done = completeMove();
-      if (done && cand.length === 1) { doMove(done); return; }
-      if (done) { $('msg').textContent = 'Toque na dama para parar aqui, ou continue capturando.'; }
+      if (done) { doMove(done); return; }
       render(); return;
     }
     if (st.prefix.length) {
-      // tocar a peça no lugar atual = parar (quando permitido, ex.: promoção)
-      if (sq === st.prefix[st.prefix.length - 1] && completeMove()) { doMove(completeMove()); return; }
       if (sq === st.sel || (p * side > 0)) { st.prefix = []; }
       else return render();
     }
