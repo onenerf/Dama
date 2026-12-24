@@ -49,7 +49,7 @@
       think(o) { if (!this.startSearch(o)) return { best: null, depth: 0, score: -D.WIN, nodes: 0, nps: 0, nMoves: 0 }; this.stepSearch(0); return this.info(); },
       evaluate() { send(); return x.w_eval(T); }, perft(d) { send(); return x.w_perft(T, d); },
       clearTT() { x.w_clear(T); }, learnClear() { if (learnOk) x.w_lclear(); },
-      learnAdd(a, b, s, d, k, fix) { if (learnOk) x.w_ladd(a, b, s, d, fix ? 1 : 0); }, learnLoad(a) { if (learnOk) for (let i = 0; i + 4 < a.length; i += 5) x.w_ladd(a[i], a[i + 1], a[i + 2], a[i + 3], 0); },
+      learnAdd(a, b, s, d) { if (learnOk) x.w_ladd(a, b, s, d); }, learnLoad(a) { if (learnOk) for (let i = 0; i + 4 < a.length; i += 5) x.w_ladd(a[i], a[i + 1], a[i + 2], a[i + 3]); },
       get side() { return R.side; }, get kc() { return R.kc; }, get board() { return R.board; }, ttBits: bits, shared: !!sh,
     };
     return E;

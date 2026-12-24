@@ -32,10 +32,9 @@ X(w_info) void w_info(T *t) { Engine *e = &t->E; i32 *io = t->io; const Move *m 
 X(w_eval) int w_eval(T *t) { t->E.accOk[0] = 0; return t->E.net ? nn_eval(&t->E, 0) : hc_eval(&t->E.pos[0]); }
 X(w_perft) double w_perft(T *t, int d) { return (double)perft(&t->E.pos[0], d); }
 X(w_lclear) void w_lclear(void) { for (int i = 0; i < 65540; i++) LD[i] = 0; lcount = 0; }
-// fix: análise depois da partida; se a nota nova desmente a guardada, vale a nova mesmo com menos profundidade (a memória não pode insistir numa linha perdida)
-X(w_ladd) void w_ladd(u32 lo, u32 hi, int sc, int dp, int fix) {
+X(w_ladd) void w_ladd(u32 lo, u32 hi, int sc, int dp) {
   if (dp <= 0) return; if (dp > 100) dp = 100; u64 k = (u64)hi << 32 | lo; int fr = -1, wi = -1, wd = 999;
-  for (int j = 0; j < 4; j++) { int i = (lo + j) & 0xFFFF; if (LD[i] && LK[i] == k) { if (dp >= LD[i]) { LS[i] = sc; LD[i] = dp; } else if (fix && (sc - LS[i] >= 20 || LS[i] - sc >= 20)) LS[i] = sc; return; } if (!LD[i]) { if (fr < 0) fr = i; } else if (LD[i] < wd) { wd = LD[i]; wi = i; } }
+  for (int j = 0; j < 4; j++) { int i = (lo + j) & 0xFFFF; if (LD[i] && LK[i] == k) { if (dp >= LD[i]) { LS[i] = sc; LD[i] = dp; } return; } if (!LD[i]) { if (fr < 0) fr = i; } else if (LD[i] < wd) { wd = LD[i]; wi = i; } }
   int i = fr; if (i < 0) { if (dp < wd) return; i = wi; } else lcount++;
   LK[i] = k; LS[i] = sc; LD[i] = dp;
 }

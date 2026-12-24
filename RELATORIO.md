@@ -1,6 +1,6 @@
 # Relatório — Dama 8x8 com motor forte
 
-> **Motor atual: seções 11 e 12.** As seções 2, 3 e 7 descrevem o motor antigo em JavaScript, que hoje só cuida das regras no app e serve de plano B.
+> **Motor atual: seções 11 a 13.** As seções 2, 3 e 7 descrevem o motor antigo em JavaScript, que hoje só cuida das regras no app e serve de plano B.
 
 Entrega: `index.html` (app único, motor embutido, sem dependências). Código: `motor/` (motor atual em C → WebAssembly, rede neural e treinador), `engine.js` (regras e motor antigo, Node e navegador), `src/` (interface e worker), `build.js` (gera o `index.html`), `tests/`. Logs de todas as partidas de teste (lance a lance): `logs/*.jsonl`.
 
@@ -232,3 +232,35 @@ Lances de todas as partidas: `logs/novo_vs_antigo_50ms.jsonl` e `logs/novo_vs_an
 **Tempo até o verde no app** (`tests/ui_ready.js`, Chromium no computador, vermelhas ao acaso): 2 núcleos juntos, média 0,48 s, pior 1,07 s (14 lances); página sem memória compartilhada, média 2,04 s, pior 4,96 s (10 lances). Contra um adversário forte as posições são mais difíceis e deve demorar mais.
 
 **Testados e rejeitados** (500 partidas cada, 60 mil nós): ProbCut −3, sem histórico de resposta −8, futilidade reversa mais funda +2, LMR mais forte +13 e margem singular menor +10; os dois últimos juntos, em 800 partidas: +5 (−12…+22).
+
+## 13. Rede nova, busca ajustada e livro de aberturas — MEDIDO
+**O que entrou:**
+- **Rede da 5ª geração:** +2 milhões de posições de auto-jogo com o dobro de nós (8 mil por lance), ~9 milhões no total. Afinada a partir da rede anterior; a final é a média de dois treinos, com pesos limitados ao que cabe em 8 bits.
+- **Busca:** extensão negativa na busca singular, redução maior quando há captura do adversário pendente e corte por nota muito baixa perto das folhas.
+- **Livro de aberturas** (`motor/tool.c`, comando `book`): 3000 posições com 10 milhões de nós cada, escolhidas pelas linhas em que os dois lados erram menos, até o 8º lance. A nota sobe dos filhos para os pais. Cada posição vale também com as cores trocadas: 4502 entradas em `data/memory_seed.json` (antes 402), profundidade média 21.
+- **Aprendizado no app instalado:** depois da partida, todos os núcleos analisam juntos a mesma posição, do fim para o começo, e só um grava. Antes cada núcleo analisava uma posição diferente e o que se aprendia no fim da partida não subia inteiro. Tempo total igual; força não medida em separado.
+- "Pode jogar" imediato passou de profundidade 19 para 20, porque a busca nova chega ~1 nível mais fundo com o mesmo trabalho.
+
+**Partidas pareadas, cores trocadas:**
+
+| Teste | Condição | Partidas | Elo (IC 95%) | Decisão |
+|---|---|---|---|---|
+| Rede nova | 8 mil nós | 1400 | +16 (+1…+31) | entrou |
+| 3 ajustes de busca juntos | 40 mil nós | 1000 | +14 (−3…+30) | ver linha seguinte |
+| Rede nova + 3 ajustes | 40 mil nós | 1000 | **+19** (+3…+34) | entrou |
+| Motor novo x publicado (seção 12) | 40 ms | 400 | **+28** (+5…+51) | entrou |
+| Livro x memória de 402 posições, da posição inicial | 100 ms | 300 | **+28** (+5…+51) | entrou |
+| **Versão completa x versão publicada completa**, da posição inicial | 80 ms | 900 | **+28** (+13…+43) | publicada |
+
+O último teste teve +352 =268 −280, em três blocos de 300: +17 (−9…+44), +27 (−1…+55) e +40 (+15…+64). O primeiro bloco sozinho não provava ganho; os outros 600 jogos foram decididos antes de ver o resultado, e a conta usa todos. Lances em `logs/v13_completa_vs_v12_completa_80ms*.jsonl`.
+
+**Aprendizado com o livro** (`tests/learn_livro.js todas`, 49 aberturas, 98 partidas por ciclo): 45,4% → 69,9% → 80,1% → 80,1%.
+
+**Rejeitados** (500 partidas cada, 40 mil nós, salvo indicação):
+- Correção da avaliação por histórico −2; histórico de 2 lances antes +2; passar a vez −31; extensão dupla +1; margem com ameaça +5; corte por histórico +2.
+- Estender capturas 0 e −26; estender promoções −2; rebusca mais funda +2; bônus de histórico maior −26.
+- Redução por tabela (+15) e por cortes (+9): juntas, +5 (−11…+20) em 1000 partidas. Bônus menor (+15) e redução por nota (+7): juntos, +2 (−13…+18) em 1000 partidas.
+- Redes treinadas do zero com os mesmos dados: −8 e −6 (600 partidas).
+- Deixar a derrota corrigir as notas do livro mesmo com menos profundidade: 223,5 x 225,5 pontos em 294 partidas. Sem ganho, retirado.
+
+**Leitura:** os ganhos por rede e por busca estão ficando pequenos. O desenho atual está perto do limite; saltos grandes exigiriam outra arquitetura ou muito mais dados.

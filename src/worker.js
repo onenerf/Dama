@@ -39,7 +39,7 @@ function workerMain(port, D, slice) {
     }
     if (m.cmd === 'analyze') { // posições em ordem (do fim da partida para o começo)
       if (shared) eng.setGen(m.gen);
-      job = { id: m.id, analyze: true, list: m.positions, i: 0, timeMs: m.timeMs, running: false, fix: !!m.fix, helper: !!m.helper }; // helper: núcleo que só ajuda (memória compartilhada), sem avisar nada
+      job = { id: m.id, analyze: true, list: m.positions, i: 0, timeMs: m.timeMs, running: false, helper: !!m.helper }; // helper: núcleo que só ajuda (memória compartilhada), sem avisar nada
       loop(job);
     }
   };
@@ -77,7 +77,7 @@ function workerMain(port, D, slice) {
       if (j.helper) return loop(j);
       var e = null;
       var mate = Math.abs(inf.score) > D.MATE_TH; // vitória/derrota forçada encontrada = resultado provado
-      if (inf.best && (inf.depth >= 8 || mate)) { e = [inf.lk[0], inf.lk[1], inf.score, mate ? Math.max(inf.depth, 24) : inf.depth, inf.bestKey]; eng.learnAdd(e[0], e[1], e[2], e[3], e[4], j.fix); }
+      if (inf.best && (inf.depth >= 8 || mate)) { e = [inf.lk[0], inf.lk[1], inf.score, mate ? Math.max(inf.depth, 24) : inf.depth, inf.bestKey]; eng.learnAdd(e[0], e[1], e[2], e[3], e[4]); }
       port.postMessage({ id: j.id, type: 'analyzed', entry: e });
     }
     loop(j);

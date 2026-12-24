@@ -11,7 +11,7 @@ const { chromium } = require('playwright'); const path = require('path');
   const play = async m => { await tap(m.from); for (const s of m.path) await tap(s); await page.waitForTimeout(150); };
   await page.click('#startB'); await page.waitForTimeout(1500);
   await play(await page.evaluate(() => window.__dama.st.arrowMove)); // segue a sugestão
-  await play(await page.evaluate(() => window.__dama.st.legal[0])); // vermelhas
+  await play(await page.evaluate(() => { const d = window.__dama; return d.st.legal.slice().find(m => { d.game.play(m); const n = d.rules.legalMoves(false).length; d.game.undo(); return n > 1; }); })); // vermelhas: um lance que deixe escolha para as pretas
   await page.waitForTimeout(1500);
   const sug = await page.evaluate(() => window.__dama.st.arrowMove);
   const other = await page.evaluate(s => window.__dama.st.legal.find(m => m.from !== s.from || m.to !== s.to), sug);
