@@ -1,4 +1,5 @@
 #include "dama.h"
+#include "tb.h"
 #ifdef __wasm__
 __attribute__((import_module("env"), import_name("now"))) extern double js_now(void);
 double now_ms(void) { return js_now(); }
@@ -285,6 +286,7 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
   uint16_t excl = e->excl[ply];
   if (e->lcount && depth > 0 && !excl) { int i = learn_probe(e, key); if (i >= 0 && e->ld[i] >= depth) { int s = e->ls[i]; return s > MATE_TH ? s - ply : s < -MATE_TH ? s + ply : s; } }
   int cap = has_cap(p, p->side);
+  if (!cap && !p->kc && TBD && P[P_TB] && !excl && e->gply + ply <= MAX_GAME - 50 && POP(p->c[0] | p->c[1]) <= TB_MAX && p->c[0] && p->c[1]) { int v = tb_probe(p); return v == 2 ? TBWIN - ply : v ? 0 : -TBWIN + ply; } // final resolvido (tabela); perto do limite de 200 lances ela não vale
   if (depth <= 0) {
     if (!cap) {
       if (!has_quiet(p)) return -WIN + ply;
@@ -413,7 +415,7 @@ static int search(Engine *e, int alpha, int beta, int depth, int ply, int pv, in
 
 // ---------- raiz ----------
 void eng_defaults(Engine *e) {
-  static const int d[NPAR] = {[P_LMR_A] = 30, [P_LMR_B] = 260, [P_IIR] = 0, [P_REP2] = 1, [P_HISTR] = 16, [P_LMR_PV] = 512, [P_SE_M] = 16, [P_CH] = 1, [P_PC_R] = 2, [P_PC_M] = 40, [P_RFP_D] = 6, [P_RFP_M] = 20, [P_FUT_D] = 3, [P_FUT_M] = 30, [P_ASP] = 12, [P_SE] = 6, [P_NEG] = 1, [P_LMRT] = 512, [P_RAZ] = 80, [P_HB] = 16};
+  static const int d[NPAR] = {[P_LMR_A] = 30, [P_LMR_B] = 260, [P_IIR] = 0, [P_REP2] = 1, [P_HISTR] = 16, [P_LMR_PV] = 512, [P_SE_M] = 16, [P_CH] = 1, [P_PC_R] = 2, [P_PC_M] = 40, [P_RFP_D] = 6, [P_RFP_M] = 20, [P_FUT_D] = 3, [P_FUT_M] = 30, [P_ASP] = 12, [P_SE] = 6, [P_NEG] = 1, [P_LMRT] = 512, [P_RAZ] = 80, [P_HB] = 16, [P_TB] = 1};
   for (int i = 0; i < NPAR; i++) e->par[i] = d[i];
 }
 void set_root(Engine *e, const Pos *p, int gply) { e->pos[0] = *p; e->pos[0].key = pos_key(p); e->gply = gply; e->accOk[0] = 0; e->hk[e->hp++] = e->pos[0].key; }

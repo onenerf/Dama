@@ -1,6 +1,7 @@
 // Interface WebAssembly do motor. Cada worker tem o seu "T" (busca + pilha); rede, tabela e memória aprendida
 // podem ser compartilhadas entre workers quando a memória é compartilhada (SharedArrayBuffer).
 #include "dama.h"
+#include "tb.h"
 #define X(n) __attribute__((export_name(#n)))
 extern u8 __heap_base; static u32 top;
 typedef struct { Engine E; i32 io[64]; } T;
@@ -12,6 +13,10 @@ X(w_init) int w_init(int bits, int un) { // uma vez por memória
   dama_init(); useNet = un; for (; bits >= 10; bits--) { TB = alloc(sizeof(TTB) << bits); if (TB) break; }
   if (!TB) return 0; TM = (1u << bits) - 1; return bits;
 }
+// tabela de finais: a tela copia os dados para w_tbbuf e avisa com w_tbon (só então a busca passa a usá-la)
+static u8 *TBB; X(w_tbsize) u32 w_tbsize(void) { tb_init(); return tb_bytes(); }
+X(w_tbbuf) u8 *w_tbbuf(void) { if (!TBB) TBB = alloc(tb_bytes()); return TBB; }
+X(w_tbon) void w_tbon(int on) { __atomic_store_n(&TBD, on ? TBB : 0, __ATOMIC_SEQ_CST); }
 X(w_stack) u32 w_stack(u32 n) { u32 p = (u32)alloc(n); return p ? p + n : 0; }
 X(w_thread) T *w_thread(void) { static int prep; if (useNet && !prep) { net_prepare(&N); prep = 1; } T *t = alloc(sizeof(T)); if (!t) return 0; eng_defaults(&t->E); t->E.net = useNet ? &N : 0; t->E.lk = LK; t->E.ls = LS; t->E.ld = LD; t->E.tt = TB; t->E.ttMask = TM; return t; }
 static volatile i32 STOPW; // muda quando a tela pede para parar (memória compartilhada)

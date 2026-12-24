@@ -15,6 +15,10 @@ function workerMain(port, D, slice) {
     } catch (e) { eng = null; kind = 'js'; }
     if (!eng) eng = D.createEngine({ ttBits: ttBits });
   }
+  function finals() { // tabela de finais: carrega em segundo plano; sem ela o motor joga normalmente
+    var G = typeof self !== 'undefined' ? self : globalThis; if (kind !== 'wasm' || (shared && shared.k > 0) || !G.DAMA_BIN.tb) return;
+    try { G.DamaWasm.inflate(G.DamaWasm.b64(G.DAMA_BIN.tb)).then(function (u) { port.postMessage({ type: 'finals', ok: eng.tbLoad(u) }); }, function () {}); } catch (e) {}
+  }
   port.onmessage = function (ev) {
     var m = ev.data;
     if (m.cmd === 'init') {
@@ -24,7 +28,7 @@ function workerMain(port, D, slice) {
         if (!th) { th = G.DamaWasm.setupShared(G.DamaWasm.b64(G.DAMA_BIN.mt), G.DamaWasm.b64(G.DAMA_BIN.net), m.shared.memory, ttBits - 2, m.shared.n); port.postMessage({ type: 'sharedReady', th: th, stopw: th.stopw }); }
         shared = { memory: m.shared.memory, sp: th[m.shared.k].sp, t: th[m.shared.k].t, k: m.shared.k };
       }
-      ensure(); return;
+      ensure(); finals(); return;
     }
     ensure();
     if (m.cmd === 'learnLoad') { eng.learnLoad(m.arr); return; }

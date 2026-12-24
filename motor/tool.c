@@ -1,12 +1,13 @@
 // Ferramentas nativas: perft, conferência com o motor JS, auto-jogo para treino, torneios paralelos.
 #include "dama.h"
+#include "tb.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
 #include <math.h>
 #include <time.h>
-static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA"};
+static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA","TB"};
 static Engine *eng_new(int bits) {
   Engine *e = aligned_alloc(64, (sizeof(Engine) + 63) & ~63ul); memset(e, 0, sizeof *e);
   e->ttMask = (1u << bits) - 1; e->tt = aligned_alloc(64, sizeof(TTB) << bits); memset(e->tt, 0, sizeof(TTB) << bits); eng_defaults(e); return e;
@@ -119,6 +120,13 @@ static void book(int c, char **v) { // book rede nós posições threads saída.
 }
 int main(int c, char **v) {
   dama_init();
+  if (getenv("TB")) { // tabela de finais (motor/finais.bin)
+    tb_init(); u8 *b = malloc(tb_bytes()); FILE *f = fopen(getenv("TB"), "rb"); if (!f || fread(b, 1, tb_bytes(), f) != tb_bytes()) return 1; fclose(f); TBD = b; }
+  if (c > 1 && !strcmp(v[1], "tbcheck")) { // tbcheck rede n nós: posições ao acaso com 3 ou 4 peças; o que a busca prova sem a tabela tem de bater com ela
+    Engine *e = eng_new(17); e->net = load_net(v[2]); u64 s = 77; int nn = 0, pr = 0, bad = 0, N = atoi(v[3]);
+    while (nn < N) { Pos p = {{0, 0}, 0, rn(&s) & 1, 0, 0}; int k = 3 + (rn(&s) & 1); for (int i = 0; i < k; i++) { int q = rn(&s) & 31, sd = i < 2 ? i : rn(&s) & 1, kg = rn(&s) & 1; if ((p.c[0] | p.c[1]) >> q & 1 || (!kg && (sd ? q < 4 : q > 27))) { i--; continue; } p.c[sd] |= 1u << q; if (kg) p.k |= 1u << q; }
+      p.key = pos_key(&p); Move m[MAXMOVES]; if (gen(&p, m) < 2 || has_cap(&p, p.side)) continue; nn++; e->par[P_TB] = 0; eng_clear(e); e->hp = 0; set_root(e, &p, 0); start_search(e, 0, atoi(v[4]), 60, 0, 1); step_search(e, 0); int t = tb_probe(&p); if (abs(e->score) > MATE_TH) { pr++; if (t != (e->score > 0 ? 2 : 0)) { if (bad++ < 5) printf("dif: tabela %d busca %d  pretas %x vermelhas %x damas %x lado %d\n", t, e->score, p.c[0], p.c[1], p.k, p.side); } } }
+    printf("%d posições, %d provadas pela busca, %d diferenças\n", nn, pr, bad); return bad > 0; }
   if (c > 1 && !strcmp(v[1], "perft")) { Pos p; initial(&p, 0); for (int d = 1; d <= atoi(v[2]); d++) { double t = wall(); u64 n = perft(&p, d); printf("perft %d: %llu  %.0fms\n", d, (unsigned long long)n, (wall() - t) * 1e3); } return 0; }
   if (c > 1 && !strcmp(v[1], "check")) { // stdin: 32 chars lado kc | perft1 perft3 eval hashlo hashhi pontos
     char b[64]; int sd, kc, p1, p3, evj, h1, h2, pt, bad = 0, n = 0; 

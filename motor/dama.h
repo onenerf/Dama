@@ -5,7 +5,7 @@
 #include <stddef.h>
 typedef uint32_t u32; typedef uint64_t u64; typedef uint8_t u8; typedef int16_t i16; typedef int32_t i32;
 
-enum { WIN = 30000, MATE_TH = 29000, INF_ = 32000, MAXPLY = 128, MAXMOVES = 128, KING_RULE = 20, MAX_GAME = 200 };
+enum { TBWIN = 29400, WIN = 30000, MATE_TH = 29000, INF_ = 32000, MAXPLY = 128, MAXMOVES = 128, KING_RULE = 20, MAX_GAME = 200 };
 #ifndef DIM_H
 #define DIM_H 128
 #endif
@@ -29,7 +29,7 @@ typedef struct {
 #define NET_FILE offsetof(Net, l1q)
 enum { EC = 1 << 14, CK = 1 << 13 }; // cache de avaliações por thread
 
-enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, P_CORR, P_CH2, P_SE2, P_NEG, P_NMP, P_RAZ, P_RFPT, P_HPR, P_LMRT, P_CAPX, P_PROX, P_TTPV, P_DEEP, P_CUTC, P_HB, P_LMRA, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
+enum { P_RFP_D, P_RFP_M, P_PC_D, P_PC_M, P_LMR_A, P_LMR_B, P_LMP, P_FUT_M, P_IIR, P_SE, P_THREAT, P_ASP, P_REP2, P_HISTR, P_FUT_D, P_PC_R, P_KCKEY, P_LMR_PV, P_SE_M, P_CH, P_TM, P_TMN, P_TMC, P_TM2, P_CORR, P_CH2, P_SE2, P_NEG, P_NMP, P_RAZ, P_RFPT, P_HPR, P_LMRT, P_CAPX, P_PROX, P_TTPV, P_DEEP, P_CUTC, P_HB, P_LMRA, P_TB, NPAR }; // P_TM*: regra do "pode jogar" (só para medir; no app quem decide é a tela)
 
 typedef struct Engine {
   Pos pos[MAXPLY + 2];

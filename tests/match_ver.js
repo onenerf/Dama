@@ -9,6 +9,7 @@ if (!isMainThread) {
   const W = require('../src/wasm.js'), wd = workerData;
   const rn = v => new Uint8Array(fs.readFileSync(process.env[v] || path.join(__dirname, '../motor/rede.bin'))), par = {}; wd.parA.split(',').filter(Boolean).forEach(x => { const [k, v] = x.split('='); par[k] = +v; });
   const A = W.createWasmEngine(D, new Uint8Array(fs.readFileSync(wd.fA)), rn('NETA'), { ttBits: 16, par }), B = W.createWasmEngine(D, new Uint8Array(fs.readFileSync(wd.fB)), rn('NETB'), { ttBits: 16 }), H = D.createEngine({ ttBits: 6 });
+  { const f = path.join(__dirname, '../motor/finais.bin'); for (const [e, v] of [[A, 'TBA'], [B, 'TBB']]) if (process.env[v] !== '0' && fs.existsSync(f)) e.tbLoad(new Uint8Array(fs.readFileSync(f))); } // TBA=0/TBB=0 desliga a tabela de finais
   if (process.env.MEMA) A.learnLoad(JSON.parse(fs.readFileSync(process.env.MEMA))); if (process.env.MEMB) B.learnLoad(JSON.parse(fs.readFileSync(process.env.MEMB)));
   parentPort.on('message', t => {
     if (t === 'end') process.exit(0);

@@ -1,6 +1,7 @@
 // Adaptador: motor em WebAssembly com a mesma interface de busca do motor em JS (engine.js continua com as regras da partida).
 (function (g) {
   function b64(s) { if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(s, 'base64')); const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < a.length; i++) a[i] = t.charCodeAt(i); return a; }
+  async function inflate(u) { return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); }
   const env = () => ({ now: () => (typeof performance !== 'undefined' ? performance.now() : Date.now()), iter() {} });
   // Memória compartilhada: prepara tudo uma vez e devolve o endereço da área de cada um dos n workers.
   function setupShared(wasm, net, memory, ttBits, n) {
@@ -48,12 +49,15 @@
       },
       think(o) { if (!this.startSearch(o)) return { best: null, depth: 0, score: -D.WIN, nodes: 0, nps: 0, nMoves: 0 }; this.stepSearch(0); return this.info(); },
       evaluate() { send(); return x.w_eval(T); }, perft(d) { send(); return x.w_perft(T, d); },
+      tbLoad(u) { // tabela de finais (motor/finais.bin já descompactada)
+        if (!x.w_tbon || u.length !== x.w_tbsize()) return false; const p = x.w_tbbuf(); if (!p) return false; new Uint8Array(mem.buffer).set(u, p); x.w_tbon(1); return true;
+      },
       clearTT() { x.w_clear(T); }, learnClear() { if (learnOk) x.w_lclear(); },
       learnAdd(a, b, s, d) { if (learnOk) x.w_ladd(a, b, s, d); }, learnLoad(a) { if (learnOk) for (let i = 0; i + 4 < a.length; i += 5) x.w_ladd(a[i], a[i + 1], a[i + 2], a[i + 3]); },
       get side() { return R.side; }, get kc() { return R.kc; }, get board() { return R.board; }, ttBits: bits, shared: !!sh,
     };
     return E;
   }
-  const api = { createWasmEngine, setupShared, b64 };
+  const api = { createWasmEngine, setupShared, b64, inflate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else g.DamaWasm = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -492,7 +492,7 @@ function maybeArrow() {
   }
 }
 function fmtScore(s) {
-  if (Math.abs(s) > D.MATE_TH) { const n = D.WIN - Math.abs(s); return (s > 0 ? 'vence' : 'perde') + ' em ' + n; }
+  if (Math.abs(s) > D.MATE_TH) { const n = D.WIN - Math.abs(s); if (n > 500) return s > 0 ? 'final ganho' : 'final perdido'; return (s > 0 ? 'vence' : 'perde') + ' em ' + n; }
   return (s >= 0 ? '+' : '') + (s / 100).toFixed(2);
 }
 function showEngineLine(i, done) {
