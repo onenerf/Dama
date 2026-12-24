@@ -201,8 +201,8 @@ function fallbackBackend(onMsg) {
 
 // ---------- memória de aprendizado (fica no aparelho, entre partidas) ----------
 // Cada entrada: [chave1, chave2, nota, profundidade, lance]. O motor consulta essa memória em toda a busca.
-// v5: a pedra que vira dama comendo encerra a jogada; as notas da v4 foram calculadas com a regra errada e não são usadas (ficam guardadas no aparelho)
-const MEM_KEY = 'dama.memoria.v5', MEM_MAX = 40000, LEARN_MS = 1500;
+// v6: rede e busca novas; as notas da v5 vieram do motor anterior, mais fraco, e dariam o "pode jogar" imediato com análise pior. Não são usadas (ficam guardadas no aparelho)
+const MEM_KEY = 'dama.memoria.v6', MEM_MAX = 40000, LEARN_MS = 1500;
 const mem = new Map();
 try { localStorage.removeItem('dama.memoria.v1'); localStorage.removeItem('dama.memoria.v2'); localStorage.removeItem('dama.memoria.v3'); } catch (e) {}
 (() => { try { const a = JSON.parse(localStorage.getItem(MEM_KEY) || '[]'); for (let i = 0; i + 4 < a.length; i += 5) mem.set(a[i] + ',' + a[i + 1], a.slice(i, i + 5)); } catch (e) {} })();
