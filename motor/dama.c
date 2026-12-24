@@ -427,7 +427,7 @@ void start_search(Engine *e, double ms, u64 nodes, int maxDepth, int k, int nn) 
   Move *mv = e->mv[MAXPLY]; e->n = e->nAll = gen(&e->pos[0], mv); e->force = 0;
   if (nn > 1 && e->n > 1) { int w = 0; for (int i = 0; i < e->n; i++) if (i % nn == k) mv[w++] = mv[i]; e->n = w; if (w == 1) e->force = 1; }
   if (e->lmrA != e->par[P_LMR_A] || e->lmrB != e->par[P_LMR_B]) lmr_table(e, e->lmrA = e->par[P_LMR_A], e->lmrB = e->par[P_LMR_B]);
-  e->maxDepth = maxDepth > 100 ? 100 : maxDepth; e->depth = 1; e->done = 0; e->score = 0; e->active = e->n > 0 && (e->n > 1 || e->force); e->eff = e->stable = e->lastKey = e->prevScore = e->drop = 0;
+  e->maxDepth = maxDepth > 100 ? 100 : maxDepth; e->depth = 1; e->done = 0; e->score = 0; e->active = e->n > 0 && (e->n > 1 || e->force); e->eff = e->stable = e->lastKey = e->prevScore = e->drop = e->late = 0;
 }
 static void front(Engine *e, int b) { if (b <= 0) return; Move *mv = e->mv[MAXPLY]; Move t = mv[b]; int s = e->rsc[b]; for (int j = b; j > 0; j--) { mv[j] = mv[j - 1]; e->rsc[j] = e->rsc[j - 1]; } mv[0] = t; e->rsc[0] = s; }
 int step_search(Engine *e, double slice) {
@@ -457,7 +457,8 @@ int step_search(Engine *e, double slice) {
     if (e->stop) { if (bi > 0 && e->done) { front(e, bi); e->score = a; } break; }
     front(e, bi); e->drop = e->done ? e->score - a : 0; e->score = a; e->done = d; e->depth++;
     { int k = mk(&mv[0]) + 1; e->stable = k == e->lastKey ? e->stable + 1 : 0; e->lastKey = k; u64 it = e->nodes - it0; e->eff = it ? (int)(bn * 100 / it) : 0; }
-    if (e->par[P_TM] && d >= 14 && e->drop <= 15 && ((e->stable >= e->par[P_TM] && (e->nodes >= (u64)e->par[P_TMN] * 1000 || (e->par[P_TMD] && d >= e->par[P_TMD]))) || (e->par[P_TM2] && e->stable >= 2 && e->nodes >= (u64)e->par[P_TM2] * 1000))) e->depth = e->maxDepth + 1; // lance confirmado
+    if (d >= 20 && !e->stable) e->late = 1; // trocou de lance já fundo: posição difícil
+    if (e->par[P_TM] && d >= 14 && e->drop <= 15 && (!e->par[P_TMH] || !(e->late || a <= -15) || a <= -600 || (e->stable >= 6 && d >= e->par[P_TMH])) && ((e->stable >= e->par[P_TM] && (e->nodes >= (u64)e->par[P_TMN] * 1000 || (e->par[P_TMD] && d >= e->par[P_TMD]))) || (e->par[P_TM2] && e->stable >= 2 && e->nodes >= (u64)e->par[P_TM2] * 1000))) e->depth = e->maxDepth + 1; // lance confirmado
 #ifdef __wasm__
     js_iter();
 #endif

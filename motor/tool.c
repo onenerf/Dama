@@ -7,7 +7,7 @@
 #include <pthread.h>
 #include <math.h>
 #include <time.h>
-static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA","TB","TMD"};
+static const char *PN[NPAR] = {"RFP_D","RFP_M","PC_D","PC_M","LMR_A","LMR_B","LMP","FUT_M","IIR","SE","THREAT","ASP","REP2","HISTR","FUT_D","PC_R","KCKEY","LMR_PV","SE_M","CH","TM","TMN","TMC","TM2","CORR","CH2","SE2","NEG","NMP","RAZ","RFPT","HPR","LMRT","CAPX","PROX","TTPV","DEEP","CUTC","HB","LMRA","TB","TMD","TMH"};
 static Engine *eng_new(int bits) {
   Engine *e = aligned_alloc(64, (sizeof(Engine) + 63) & ~63ul); memset(e, 0, sizeof *e);
   e->ttMask = (1u << bits) - 1; e->tt = aligned_alloc(64, sizeof(TTB) << bits); memset(e->tt, 0, sizeof(TTB) << bits); eng_defaults(e); return e;
