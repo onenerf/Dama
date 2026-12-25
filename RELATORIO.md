@@ -312,8 +312,12 @@ O último teste (sem livro, aberturas ao acaso equilibradas) teve +126 =109 −8
 **O que mudou na rede:**
 - **Desenhos de pedras:** além de cada peça na sua casa, a rede enxerga 9 blocos de 4 fileiras × 4 colunas (8 casas escuras cada). Cada arranjo de pedras dentro do bloco tem pesos próprios: 14.176 desenhos em uso.
 - **Situação de dama:** entradas e saída separadas para "ninguém tem dama", "só eu", "só o adversário" e "os dois".
-- **Dados:** 34,8 milhões de posições. As mais novas foram geradas pelas próprias redes novas jogando entre si.
-- **Custo:** o motor calcula cerca de 24% menos posições por segundo (medido no computador) e o app passa de 0,7 para cerca de 2,8 MB.
+- **Dados:** 35,3 milhões de posições. As mais novas foram geradas pelas próprias redes novas jogando entre si.
+- **Custo:** o motor calcula cerca de 30% menos posições por segundo (medido no computador) e o app passa de 0,7 para 2,8 MB.
+
+**Livro refeito com a rede nova:** 5004 posições × 10 milhões de nós, 7336 entradas.
+
+**Memória do aparelho:** passa para a chave v6. As notas da v5 vieram do motor anterior, mais fraco, e deixam de ser usadas (ficam no aparelho).
 
 | Passo | Condição | Partidas | Elo (IC 95%) |
 |---|---|---|---|
@@ -322,9 +326,11 @@ O último teste (sem livro, aberturas ao acaso equilibradas) teve +126 =109 −8
 | 12,5 milhões de posições x rodada anterior | 8 mil nós | 300 | +50 (+20…+81) |
 | 18,8 milhões x 12,5 milhões | 8 mil nós | 800 | +43 (+23…+62) |
 | **18,8 milhões x rede publicada, descontada a lentidão** | 150 mil x 200 mil nós | 200 | **+109** (+74…+147) |
-| 26,8 milhões x 18,8 milhões | 8 mil nós | 4000 | +17 (+9…+26) |
+| 27,3 milhões x 18,8 milhões | 8 mil nós | 4000 | +17 (+9…+26) |
 | Busca reajustada (14 valores, 30 mil partidas de ajuste) x anterior | 120 mil nós | 1500 | +18 (+8…+28) |
-| 34,8 milhões x 26,8 milhões | 8 mil nós | 4000 | +23 (+15…+31) |
+| 35,3 milhões x 27,3 milhões | 8 mil nós | 4000 | +23 (+15…+31) |
+| **Motor novo x publicado, sem livro** | 300 ms iguais, arquivos do app | 400 | **+100** (+79…+121) |
+| **Versão completa x publicada completa, com os livros** | 200 ms iguais, arquivos do app | 400 | **+117** (+96…+139) |
 
 **Rejeitados:**
 - 15 blocos em vez de 9: +1 (−27…+29) e 13% mais lento.
@@ -332,3 +338,11 @@ O último teste (sem livro, aberturas ao acaso equilibradas) teve +126 =109 −8
 - Treinar só com posições da regra corrigida: −11 (−29…+7).
 - Peso do resultado da partida no treino: −4 e +5; mais voltas de treino: −17 (800 partidas cada).
 - "Insistir mais em posição difícil" (ideia da seção 15): com a rede antiga, +9 (−12…+29) em só 80 partidas. Torneio interrompido porque a rede mudou; não está no app.
+
+**Torneios finais:** sem livro, +193 =126 −81; versões completas, +198 =134 −68. Em cada um, 200 aberturas equilibradas e diferentes, jogadas uma vez com cada cor.
+
+**Partidas inteiras no app** (Chromium no computador, 2 núcleos; pretas seguem a seta verde; vermelhas = versão anterior a 3 s por lance, com os 2 primeiros lances ao acaso): 8 partidas, **7 vitórias, 1 empate, 0 derrotas**. Verde em média 1,1 s, metade até 0,01 s, 90% até 4,6 s, pior 7,0 s.
+
+**Conferências:** perft 1–7 e 6000 posições ao acaso contra o gerador independente; motor em C x regras em JS (6863 posições); 308.770 avaliações incrementais da rede refeitas do zero; tabela de finais (622 posições provadas): 0 diferenças. Versões com e sem a instrução nova do Chrome: resultados idênticos. Aprendizado nas mesmas aberturas: 42% → 61% → 69% → 74%.
+
+**Limites:** nada foi medido no celular. Os Elos são entre versões deste motor, não contra outros programas nem contra pessoas. Contra a versão anterior o motor novo ainda perdeu 68 de 400 partidas rápidas; não existe garantia de não perder.
